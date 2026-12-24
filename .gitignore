@@ -1,0 +1,25 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# environment
+.env
+.env.*
+!.env.example
+
+# uploaded files and generated credentials: never commit
+/uploads/
+/storage/
+*.credentials.csv
+accounts.csv
+
+# misc
+.DS_Store
+*.log
+coverage/
+.vercel/
