@@ -9,6 +9,8 @@ const NOTICES: Record<string, string> = {
   approved: "Approved. The student is notified.",
   rejected: "Rejected. The student is notified.",
   returned: "Sent back. The student is notified.",
+  "sent-to-tu": "Your letter is sent to TU.",
+  requested: "Your request is sent to the hospital.",
   resubmitted: "Your application is submitted again.",
 };
 
