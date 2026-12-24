@@ -7,7 +7,7 @@ import { PDFDocument } from "pdf-lib";
 import { getDb } from "@/server/db";
 import { applicationEvents, applications, documents, notifications, users } from "@/server/db/schema";
 import { getUploads, readDocument, readUpload, saveUpload, submitApplication } from "@/server/student/service";
-import { createUserForEachRole, setUpTestDatabase } from "./test-database";
+import { createUserForEachRole, failure, setUpTestDatabase } from "./test-database";
 
 setUpTestDatabase();
 
@@ -55,5 +55,5 @@ test("others cannot read a file, and a double submit creates one application", a
   for (const viewer of [other!, user("ACADEMIC_WING"), user("TU_ADMIN"), user("HOSPITAL")]) {
     expect(await readDocument(viewer, file!.id)).toBeNull();
   }
-  await expect(saveUpload(student.id, "STUDENT_ID", "id.pdf", bytes)).rejects.toThrow("already submitted");
+  expect(await failure(saveUpload(student.id, "STUDENT_ID", "id.pdf", bytes))).toContain("already submitted");
 });
