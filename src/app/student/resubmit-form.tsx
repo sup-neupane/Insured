@@ -12,7 +12,7 @@ export function ResubmitForm({ office }: { office: string }) {
     <Card>
       <form action={action} className="stack">
         <h3>Submit again to {office}</h3>
-        <p className="soft">{office} gets the same approved papers with your reply.</p>
+        <p className="soft">{office} gets the same approved papers with your reply. You do not need to upload anything.</p>
         <label>
           Your reply
           <textarea name="note" rows={3} maxLength={MAX_COMMENT} required />

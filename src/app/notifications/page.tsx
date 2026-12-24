@@ -31,7 +31,7 @@ export default async function NotificationsPage() {
             className="item"
             key={id}
             prefetch={false}
-            href={viewer.role === "STUDENT" || !applicationId ? dashboard : `${dashboard}?id=${applicationId}`}
+            href={applicationId ? `${dashboard}?id=${applicationId}` : dashboard}
           >
             <span className="row sp">
               <b>{message}</b>

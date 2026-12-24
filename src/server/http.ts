@@ -1,6 +1,7 @@
 import "server-only";
 import { MAX_FILE_BYTES } from "@/lib/letter";
 import { getViewer, type Viewer } from "./authorization";
+import { describeError } from "./log";
 import { FileError } from "./files/validate";
 import { ReviewError } from "./review/service";
 import { StudentError } from "./student/service";
@@ -38,9 +39,9 @@ export async function readCapped(request: Request, limit: number): Promise<Uint8
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-/** A form with one file, within the upload limit. */
-export async function readUploadForm(request: Request): Promise<FormData> {
-  const raw = await readCapped(request, MAX_FILE_BYTES + 64 * 1024);
+/** A form with files that are together at most `limit` bytes. */
+export async function readUploadForm(request: Request, limit = MAX_FILE_BYTES): Promise<FormData> {
+  const raw = await readCapped(request, limit + 64 * 1024);
   try {
     return await new Response(raw, {
       headers: { "content-type": request.headers.get("content-type") ?? "" },
@@ -54,13 +55,13 @@ export function errorResponse(error: unknown) {
   if (error instanceof FileError) return fail(400, error.message);
   if (error instanceof ReviewError) return fail(error.status, error.message);
   if (error instanceof StudentError) return fail(409, error.message);
-  console.error(error);
+  console.error(describeError(error));
   return fail(500, "Something went wrong.");
 }
 
-export function fileResponse(file: { bytes: Buffer; mimeType: string; originalName: string }) {
+export function fileResponse(file: { body: BodyInit; mimeType: string; originalName: string }) {
   const disposition = file.mimeType === "application/pdf" ? "attachment" : "inline";
-  return new Response(new Uint8Array(file.bytes), {
+  return new Response(file.body, {
     headers: {
       "Content-Type": file.mimeType,
       "Content-Disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(file.originalName)}`,

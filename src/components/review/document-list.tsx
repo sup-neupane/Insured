@@ -9,7 +9,7 @@ export function DocumentList({ files }: { files: Item[] }) {
     <section>
       <h3 style={{ marginBottom: 10 }}>Documents</h3>
       {files.map((file) => (
-        <a className="item" key={file.id} href={`/api/documents/${file.id}`} download={file.originalName}>
+        <a className="item" key={file.id} href={`/api/documents/${file.id}?download=1`} download={file.originalName}>
           <span className="row sp">
             <b>{DOCUMENT_LABELS[file.kind]}</b>
             {!file.current && <Tag>Earlier version</Tag>}

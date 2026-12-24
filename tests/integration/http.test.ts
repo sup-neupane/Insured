@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
-import { ROLES, type Role } from "@/lib/domain";
+import { ROLES, type Role, type Stage } from "@/lib/domain";
 import { getDb } from "@/server/db";
-import { documents, sessions, stageSubmissions, users } from "@/server/db/schema";
+import { applicationEvents, documents, hospitals, sessions, stageSubmissions, users } from "@/server/db/schema";
 import { getUploads, saveUpload, submitApplication } from "@/server/student/service";
 import { DASHBOARDS, PAGE_ROLES, type ProtectedPage } from "@/server/authorization/policy";
 import { createUserForEachRole, PASSWORD, setUpTestDatabase } from "./test-database";
@@ -201,7 +201,7 @@ describe("temporary password", () => {
   });
 });
 
-describe("campus approvals", () => {
+describe("approvals", () => {
   let pages = 0;
   async function pdf() {
     const doc = await PDFDocument.create();
@@ -218,7 +218,7 @@ describe("campus approvals", () => {
     return { ...row!, cookie: sessionOf(response) };
   }
   const staff = async (role: Role) => sessionOf(await login(role));
-  const waiting = async (applicationId: string, stage: "COLLEGE_ADMIN" | "ACADEMIC_WING" | "CAMPUS_CHIEF") =>
+  const waiting = async (applicationId: string, stage: Stage) =>
     (await getDb().select().from(stageSubmissions)
       .where(and(eq(stageSubmissions.applicationId, applicationId), eq(stageSubmissions.stage, stage))))[0]!.id;
   function decide(id: string, cookie: string, fields: Record<string, string | File>, from = origin) {
@@ -278,4 +278,100 @@ describe("campus approvals", () => {
     expect((await get(`/api/documents/${signed}`, other.cookie)).status).toBe(404);
     expect((await get(`/api/documents/${unsigned}`, owner.cookie)).status).toBe(404);
   }, 20_000);
+
+  test("TU and hospital over HTTP: no substitute letter, and medical data stays private", async () => {
+    const owner = await student("HTTP3");
+    const other = await student("HTTP4");
+    await saveUpload(owner.id, "FSU_LETTER", "letter.pdf", await pdf());
+    await saveUpload(owner.id, "STUDENT_ID", "id.pdf", await pdf());
+    const uploads = await getUploads(owner.id);
+    const applicationId = await submitApplication(owner, {
+      letter: uploads.find((u) => u.kind === "FSU_LETTER")!.id,
+      idCard: uploads.find((u) => u.kind === "STUDENT_ID")!.id,
+    });
+    const roles = ["COLLEGE_ADMIN", "ACADEMIC_WING", "CAMPUS_CHIEF", "TU_ADMIN", "HOSPITAL"] as const;
+    const [admin, wing, chief, tu, hospital] = await Promise.all(roles.map(staff));
+    const approve = async (stage: Stage, cookie: string) =>
+      (await decide(await waiting(applicationId, stage), cookie, { type: "APPROVE", file: await scan() })).status;
+    const only = async (kind: "SIGNED_CAMPUS_LETTER" | "TU_LETTER" | "DOCTOR_SLIP" | "APPROVAL_SLIP") => {
+      const rows = await getDb().select().from(documents)
+        .where(and(eq(documents.applicationId, applicationId), eq(documents.kind, kind)));
+      expect(rows.length).toBe(1);
+      return rows[0]!.id;
+    };
+    const [desk] = await getDb().select().from(users).where(eq(users.username, "hospital"));
+    const send = (cookie: string, body: object, extra: Record<string, File> = {}, from = origin) => {
+      const form = new FormData();
+      form.set("request", JSON.stringify(body));
+      for (const [name, value] of Object.entries(extra)) form.set(name, value);
+      return fetch(`${origin}/api/requests`, { method: "POST", body: form, headers: { cookie, origin: from } });
+    };
+    const tests = { hospitalId: desk!.hospitalId, note: "", tests: [{ name: "Unique sugar test" }] };
+
+    expect((await send(owner.cookie, tests)).status).toBe(409);
+    expect(await approve("COLLEGE_ADMIN", admin!)).toBe(200);
+    expect(await approve("ACADEMIC_WING", wing!)).toBe(200);
+    expect(await approve("CAMPUS_CHIEF", chief!)).toBe(200);
+    expect((await decide(await waiting(applicationId, "TU"), tu!, { type: "REJECT", comment: "x" })).status).toBe(404);
+    expect(await (await get("/student/request", owner.cookie)).status).toBe(307);
+
+    // Extra fields in the form change nothing.
+    const sent = await submit("/student", "Submit to TU", { document: other.id, letter: "mine.pdf" }, owner.cookie);
+    expect(location(sent)).toBe("/student?notice=sent-to-tu");
+    const signed = await only("SIGNED_CAMPUS_LETTER");
+    const [atTu] = await getDb().select().from(stageSubmissions).where(eq(stageSubmissions.attachedDocumentId, signed));
+    expect(atTu!.stage).toBe("TU");
+    expect(await (await get("/admin/tu", tu)).text()).toContain(signed);
+    expect(await approve("TU", tu!)).toBe(200);
+    const letter = await only("TU_LETTER");
+    expect((await get(`/api/documents/${letter}?download=1`, owner.cookie)).status).toBe(200);
+
+    expect((await get("/student/request", owner.cookie)).status).toBe(200);
+    const slip = { "slip-0": await scan(), letter: await scan() };
+    expect((await send("", tests, slip)).status).toBe(401);
+    expect((await send(tu!, tests, slip)).status).toBe(403);
+    expect((await send(owner.cookie, tests, slip, "https://evil.test")).status).toBe(403);
+    expect((await send(other.cookie, tests, slip)).status).toBe(409);
+    expect((await send(owner.cookie, { ...tests, tests: [] }, slip)).status).toBe(400);
+    expect((await send(owner.cookie, tests, slip)).status).toBe(200);
+    expect((await send(owner.cookie, tests, slip)).status).toBe(409);
+    const doctorSlip = await only("DOCTOR_SLIP");
+    const [atHospital] = await getDb().select().from(stageSubmissions)
+      .where(eq(stageSubmissions.attachedDocumentId, letter));
+    expect(atHospital!.stage).toBe("HOSPITAL");
+
+    const page = await get("/hospital", hospital);
+    expect(page.headers.get("cache-control")).toContain("no-store");
+    expect(await page.text()).toContain("Unique sugar test");
+    const read = await get(`/api/documents/${doctorSlip}`, hospital);
+    expect([read.status, read.headers.get("cache-control")]).toEqual([200, "private, no-store"]);
+    expect(new TextDecoder().decode((await read.bytes()).slice(0, 5))).toBe("%PDF-");
+    for (const cookie of [other.cookie, admin!, wing!, chief!, tu!])
+      expect((await get(`/api/documents/${doctorSlip}`, cookie)).status).toBe(404);
+    const tuPage = await (await get(`/admin/tu?id=${applicationId}`, tu)).text();
+    expect(tuPage).toContain("Now at Hospital");
+    expect(tuPage).not.toContain("Unique sugar test");
+    expect(tuPage).not.toContain(doctorSlip);
+    expect(tuPage).not.toContain("Test Hospital");
+
+    const [branch] = await getDb().insert(hospitals).values({ name: "HTTP Hospital" }).returning();
+    await getDb().insert(users).values({
+      role: "HOSPITAL", username: "http.desk", fullName: "Desk", hospitalId: branch!.id,
+      passwordHash: accounts[0]!.passwordHash, mustChangePassword: false,
+    });
+    const outsider = sessionOf(
+      await submit("/login?as=staff", 'name="password"', { identifier: "http.desk", password: PASSWORD }));
+    expect(await (await get(`/hospital?id=${applicationId}`, outsider)).text()).toContain("Application not found");
+    for (const file of [doctorSlip, letter])
+      expect((await get(`/api/documents/${file}`, outsider)).status).toBe(404);
+    expect(await approve("HOSPITAL", outsider)).toBe(404);
+
+    expect(await approve("HOSPITAL", hospital!)).toBe(200);
+    expect(await (await get("/student", owner.cookie)).text()).toContain(await only("APPROVAL_SLIP"));
+    expect((await send(owner.cookie, tests)).status).toBe(409);
+    expect(await (await get(`/student?id=${applicationId}`, other.cookie)).text()).toContain("Application not found");
+    const reads = await getDb().select().from(applicationEvents)
+      .where(and(eq(applicationEvents.type, "DOWNLOADED"), eq(applicationEvents.documentId, doctorSlip)));
+    expect(reads.map((e) => e.actorRole)).toEqual(["HOSPITAL"]);
+  }, 30_000);
 });

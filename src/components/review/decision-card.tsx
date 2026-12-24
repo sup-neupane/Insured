@@ -79,7 +79,7 @@ export function DecisionCard({ submissionId, stage, student, download }: Props) 
         </div>
         <div className="row">
           {download && (
-            <a className="btn" href={`/api/documents/${download.id}`} download={download.name}>
+            <a className="btn" href={`/api/documents/${download.id}?download=1`} download={download.name}>
               Download {inline(input)}
             </a>
           )}

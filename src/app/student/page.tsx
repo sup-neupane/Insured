@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { z } from "zod";
 import { AccountCard } from "@/components/account-card";
 import { ButtonLink } from "@/components/button";
 import { Card } from "@/components/card";
@@ -7,18 +9,28 @@ import { PortalBar } from "@/components/portal-bar";
 import { Tag } from "@/components/tag";
 import { DocumentList } from "@/components/review/document-list";
 import { describe, HistoryTable } from "@/components/review/history-table";
+import { RequestDetails } from "@/components/review/request-details";
 import { StatusTag } from "@/components/status-tag";
 import { STAGE_LABELS, STAGES, STATUS_LABELS } from "@/lib/domain";
+import { formatDate } from "@/lib/format";
 import { studentMaySubmit } from "@/lib/workflow/state-machine";
 import { requirePage } from "@/server/authorization";
 import { canEdit, getDashboard } from "@/server/student/service";
+import { ReadyCard } from "./ready-card";
 import { ResubmitForm } from "./resubmit-form";
+import { SendToTuForm } from "./send-to-tu-form";
 
 export const metadata: Metadata = { title: "My application" };
 
-export default async function StudentPage() {
+const idSchema = z.uuid().optional().catch(undefined);
+
+export default async function StudentPage({ searchParams }: PageProps<"/student">) {
   const viewer = await requirePage("/student");
-  const [data, editable] = await Promise.all([getDashboard(viewer), canEdit(viewer.id)]);
+  const id = idSchema.parse((await searchParams).id);
+  const [data, mayEdit] = await Promise.all([getDashboard(viewer, id), canEdit(viewer.id)]);
+  // An earlier application is only for reading.
+  const latest = data ? data.application.id === data.applications[0]!.id : !id;
+  const editable = mayEdit && latest;
   const done = data ? STAGES.filter((s) => data.state.stages[s].status === "APPROVED").length : 0;
 
   const active = data?.application.status === "ACTIVE" ? data : null;
@@ -28,7 +40,7 @@ export default async function StudentPage() {
   const refusal = yourTurn && status !== "DRAFT"
     ? active!.history.find(({ type }) => type === "REJECTED" || type === "RETURNED")
     : undefined;
-  const signed = data?.files.find((file) => file.kind === "SIGNED_CAMPUS_LETTER" && file.current);
+  const completed = data?.application.status === "COMPLETED";
 
   return (
     <>
@@ -47,18 +59,23 @@ export default async function StudentPage() {
               )}
             </Card>
           )}
-          {signed && (
-            <Card className="stack">
-              <h3>Your signed campus letter is ready</h3>
-              <div>
-                <a className="btn pri" href={`/api/documents/${signed.id}`} download={signed.originalName}>
-                  Download signed letter
-                </a>
-              </div>
-            </Card>
+          {data && (
+            <ReadyCard files={data.files}>
+              {stage === "TU" && status === "DRAFT" && <SendToTuForm />}
+              {stage === "HOSPITAL" && yourTurn && (
+                <div>
+                  <ButtonLink primary href="/student/request">
+                    {refusal ? "Correct medical tests" : "Request medical tests"}
+                  </ButtonLink>
+                </div>
+              )}
+            </ReadyCard>
           )}
-          {status === "REJECTED" && (stage === "ACADEMIC_WING" || stage === "CAMPUS_CHIEF") && (
+          {refusal && stage && stage !== "COLLEGE_ADMIN" && stage !== "HOSPITAL" && (
             <ResubmitForm office={STAGE_LABELS[stage]} />
+          )}
+          {editable && completed && (
+            <p className="soft">This application is complete. You can start a new one with your saved letter.</p>
           )}
           {editable && (
             <div className="row">
@@ -71,7 +88,7 @@ export default async function StudentPage() {
           <Card>
             <div className="row sp">
               <h3>
-                {data.application.status === "COMPLETED"
+                {completed
                   ? "Completed"
                   : yourTurn ? "Waiting for you" : `With ${STAGE_LABELS[data.state.currentStage]}`}
               </h3>
@@ -99,6 +116,8 @@ export default async function StudentPage() {
               })}
             </ol>
           </Card>
+        ) : id ? (
+          <EmptyState title="Application not found">It is not one of yours.</EmptyState>
         ) : (
           <EmptyState title="No application yet">
             Your insurance application and its progress will show up here.
@@ -107,7 +126,31 @@ export default async function StudentPage() {
       </div>
       {data && (
         <div className="two" style={{ marginTop: 20 }}>
-          <DocumentList files={data.files} />
+          <div className="stack">
+            {data.request && <RequestDetails request={data.request} />}
+            <DocumentList files={data.files} />
+            {data.applications.length > 1 && (
+              <section>
+                <h3 style={{ marginBottom: 10 }}>Your applications</h3>
+                {data.applications.map((application) => {
+                  const shown = application.id === data.application.id;
+                  return (
+                    <Link
+                      key={application.id}
+                      className={shown ? "item on" : "item"}
+                      aria-current={shown ? "true" : undefined}
+                      href={`/student?id=${application.id}`}
+                    >
+                      <span className="row sp">
+                        <b>Started {formatDate(application.createdAt)}</b>
+                        <Tag>{application.status === "COMPLETED" ? "Completed" : "Active"}</Tag>
+                      </span>
+                    </Link>
+                  );
+                })}
+              </section>
+            )}
+          </div>
           <HistoryTable events={data.history} />
         </div>
       )}

@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigserial,
   boolean,
   check,
@@ -133,6 +134,8 @@ export const stageSubmissions = pgTable(
     status: statusEnum("status").notNull(),
     /** The hospital the request was sent to. HOSPITAL stage only. */
     hospitalId: uuid("hospital_id").references(() => hospitals.id),
+    /** The approved original the server attached. TU and HOSPITAL stages only. */
+    attachedDocumentId: uuid("attached_document_id").references((): AnyPgColumn => documents.id),
     submittedAt: time("submitted_at"),
     decidedAt: time("decided_at"),
     decidedBy: uuid("decided_by").references(() => users.id),
@@ -148,6 +151,10 @@ export const stageSubmissions = pgTable(
     check(
       "stage_submissions_hospital_stage",
       sql`${t.hospitalId} is null or ${t.stage} = 'HOSPITAL'`,
+    ),
+    check(
+      "stage_submissions_hospital_chosen",
+      sql`${t.stage} <> 'HOSPITAL' or ${t.status} = 'DRAFT' or ${t.hospitalId} is not null`,
     ),
   ],
 );
@@ -174,6 +181,26 @@ export const documents = pgTable(
   (t) => [
     index("documents_application_idx").on(t.applicationId),
     index("documents_submission_idx").on(t.submissionId),
+  ],
+);
+
+/** The medical tests of one request to a hospital. Medical data: only the student and that hospital read it. */
+export const requestedTests = pgTable(
+  "requested_tests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    submissionId: uuid("submission_id")
+      .notNull()
+      .references(() => stageSubmissions.id),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    /** The doctor's slip for this test. May come from an earlier request of the application. */
+    slipDocumentId: uuid("slip_document_id").references(() => documents.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("requested_tests_position_unique").on(t.submissionId, t.position),
+    check("requested_tests_name_length", sql`char_length(${t.name}) between 1 and 200`),
   ],
 );
 
