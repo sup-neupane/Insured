@@ -1,15 +1,17 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { STAGE_LABELS, type Stage } from "@/lib/domain";
 import { MAX_COMMENT, REVIEWS } from "@/lib/review";
 import { officeMayDecide, transition, type Action, type ReturnTarget } from "@/lib/workflow/state-machine";
-import { canDecide, canReadDocument, canViewApplication, stageOf, type Actor } from "../authorization/policy";
+import {
+  canDecide, canReadDocument, canViewApplication, latestReceived, stageOf, type Actor,
+} from "../authorization/policy";
 import { getDb } from "../db";
 import {
   applicationEvents, applications, documents, notifications, stageSubmissions, users,
 } from "../db/schema";
 import { validateFile } from "../files/validate";
 import { getStorage, newStorageKey } from "../storage";
-import { applyChanges, describeEvents, loadApplication, markCurrent, notifyOffice } from "../workflow";
+import { applyChanges, describeEvents, getRequest, loadApplication, markCurrent, notifyOffice } from "../workflow";
 
 export class ReviewError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409) {
@@ -130,9 +132,9 @@ export async function decide(office: Actor, submissionId: string, decision: Deci
       if (currentStage !== stage && currentStage !== "HOSPITAL" && officeMayDecide(currentStage, opened)) {
         const [student] = await tx.select({ name: users.fullName }).from(users)
           .where(eq(users.id, application.studentId));
-        await notifyOffice(tx, application, currentStage, action.type === "RETURN"
+        await notifyOffice(tx, application, action.type === "RETURN"
           ? `${STAGE_LABELS[stage]} returned the letter for ${student!.name}.`
-          : `${STAGE_LABELS[stage]} forwarded the application of ${student!.name}.`);
+          : `${STAGE_LABELS[stage]} forwarded the application of ${student!.name}.`, { stage: currentStage });
       }
     });
   } catch (error) {
@@ -158,22 +160,26 @@ export async function getReview(office: Actor, applicationId: string) {
   if (!own || !loaded || !canViewApplication(office, loaded.facts)) return null;
 
   const { application, rows, state, facts } = loaded;
-  const [[student], files, events] = await Promise.all([
+  const submission = rows.find((row) => row.id === latestReceived(office, facts)?.id)!;
+  const [[student], files, events, request] = await Promise.all([
     db.select({ fullName: users.fullName, rollNumber: users.rollNumber, campus: users.campus })
       .from(users).where(eq(users.id, application.studentId)),
     db.select().from(documents)
       .where(eq(documents.applicationId, applicationId)).orderBy(desc(documents.createdAt)),
     db.select().from(applicationEvents)
-      .where(eq(applicationEvents.applicationId, applicationId)).orderBy(desc(applicationEvents.id)),
+      .where(and(eq(applicationEvents.applicationId, applicationId), ne(applicationEvents.type, "DOWNLOADED")))
+      .orderBy(desc(applicationEvents.id)),
+    getRequest(db, submission),
   ]);
   return {
     application,
     state,
     student: student!,
-    submission: rows.findLast((row) => row.stage === own && row.status !== "DRAFT")!,
+    submission,
+    request,
     waiting: application.status === "ACTIVE" && canDecide(office, facts)
       && officeMayDecide(own, state.stages[own].status),
-    files: markCurrent(files.filter((file) => canReadDocument(office, facts, file.kind)), rows),
-    history: describeEvents(office, events),
+    files: markCurrent(files.filter((file) => canReadDocument(office, facts, file)), rows),
+    history: describeEvents(office, facts, events),
   };
 }

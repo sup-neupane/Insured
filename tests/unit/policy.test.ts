@@ -61,15 +61,35 @@ const actor = (role: Role, over: Partial<Actor> = {}): Actor => ({
   ...over,
 });
 
+/** What the server attaches when the student submits. */
+const ATTACHED: Partial<Record<Stage, string[]>> = { TU: ["SIGNED_CAMPUS_LETTER-1"], HOSPITAL: ["TU_LETTER-1"] };
+
 const application = (currentStage: Stage, currentStatus: Status = "SUBMITTED") => ({
   studentId: "STUDENT-id",
   campus: PULCHOWK,
   currentStage,
   submissions: STAGES.slice(0, STAGES.indexOf(currentStage) + 1).map((stage) => ({
+    id: `${stage}-1`,
     stage,
     status: stage === currentStage ? currentStatus : ("APPROVED" as const),
     hospitalId: stage === "HOSPITAL" ? "hospital-a" : null,
+    attachments: ATTACHED[stage] ?? [],
   })),
+});
+
+/** The stage whose submission holds each file. */
+const PRODUCED_AT: Record<DocumentKind, Stage> = {
+  FSU_LETTER: "COLLEGE_ADMIN",
+  STUDENT_ID: "COLLEGE_ADMIN",
+  STAMPED_FSU_LETTER: "COLLEGE_ADMIN",
+  CAMPUS_LETTER: "ACADEMIC_WING",
+  SIGNED_CAMPUS_LETTER: "CAMPUS_CHIEF",
+  TU_LETTER: "TU",
+  DOCTOR_SLIP: "HOSPITAL",
+  APPROVAL_SLIP: "HOSPITAL",
+};
+const file = (kind: DocumentKind, attempt = 1) => ({
+  id: `${kind}-${attempt}`, kind, submissionId: `${PRODUCED_AT[kind]}-${attempt}`,
 });
 
 const OFFICE: Record<Stage, Role> = {
@@ -121,7 +141,9 @@ describe("applications", () => {
 
   test("a hospital that handled an earlier attempt can look but not decide", () => {
     const moved = application("HOSPITAL");
-    moved.submissions.push({ stage: "HOSPITAL", status: "SUBMITTED", hospitalId: "hospital-b" });
+    moved.submissions.push({
+      id: "HOSPITAL-2", stage: "HOSPITAL", status: "SUBMITTED", hospitalId: "hospital-b", attachments: ["TU_LETTER-1"],
+    });
     expect(canViewApplication(actor("HOSPITAL"), moved)).toBe(true);
     expect(canDecide(actor("HOSPITAL"), moved)).toBe(false);
     expect(canDecide(actor("HOSPITAL", { hospitalId: "hospital-b" }), moved)).toBe(true);
@@ -136,23 +158,56 @@ describe("applications", () => {
 describe("documents and history", () => {
   test("each role reads only the files it works with, and never before its stage", () => {
     const readers = (kind: DocumentKind, stage: Stage) =>
-      ROLES.filter((role) => canReadDocument(actor(role), application(stage), kind));
+      ROLES.filter((role) => canReadDocument(actor(role), application(stage), file(kind)));
     expect(readers("FSU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
     expect(readers("STUDENT_ID", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
     expect(readers("STAMPED_FSU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN", "ACADEMIC_WING"]);
     expect(readers("CAMPUS_LETTER", "HOSPITAL")).toEqual(["ACADEMIC_WING", "CAMPUS_CHIEF"]);
     expect(readers("SIGNED_CAMPUS_LETTER", "HOSPITAL")).toEqual(["STUDENT", "CAMPUS_CHIEF", "TU_ADMIN"]);
+    expect(readers("TU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "TU_ADMIN", "HOSPITAL"]);
+    expect(readers("DOCTOR_SLIP", "HOSPITAL")).toEqual(["STUDENT", "HOSPITAL"]);
+    expect(readers("APPROVAL_SLIP", "HOSPITAL")).toEqual(["STUDENT", "HOSPITAL"]);
     expect(readers("STAMPED_FSU_LETTER", "COLLEGE_ADMIN")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
     expect(readers("CAMPUS_LETTER", "ACADEMIC_WING")).toEqual(["ACADEMIC_WING"]);
   });
 
   test("offices read history up to their stage, and returns that reach them", () => {
     const wing = actor("ACADEMIC_WING");
-    expect(canReadEvent(wing, { stage: "COLLEGE_ADMIN", returnedTo: null })).toBe(true);
-    expect(canReadEvent(wing, { stage: "CAMPUS_CHIEF", returnedTo: null })).toBe(false);
-    expect(canReadEvent(wing, { stage: "CAMPUS_CHIEF", returnedTo: "ACADEMIC_WING" })).toBe(true);
-    expect(canReadEvent(wing, { stage: "HOSPITAL", returnedTo: "HOSPITAL" })).toBe(false);
-    expect(canReadEvent(actor("COLLEGE_ADMIN"), { stage: "CAMPUS_CHIEF", returnedTo: "ACADEMIC_WING" })).toBe(false);
-    expect(canReadEvent(actor("STUDENT"), { stage: "HOSPITAL", returnedTo: null })).toBe(true);
+    const app = application("HOSPITAL");
+    expect(canReadEvent(wing, app, { submissionId: "COLLEGE_ADMIN-1", stage: "COLLEGE_ADMIN", returnedTo: null })).toBe(true);
+    expect(canReadEvent(wing, app, { submissionId: "CAMPUS_CHIEF-1", stage: "CAMPUS_CHIEF", returnedTo: null })).toBe(false);
+    expect(canReadEvent(wing, app, { submissionId: "CAMPUS_CHIEF-1", stage: "CAMPUS_CHIEF", returnedTo: "ACADEMIC_WING" })).toBe(true);
+    expect(canReadEvent(wing, app, { submissionId: "HOSPITAL-1", stage: "HOSPITAL", returnedTo: "HOSPITAL" })).toBe(false);
+    expect(canReadEvent(actor("COLLEGE_ADMIN"), app, { submissionId: "CAMPUS_CHIEF-1", stage: "CAMPUS_CHIEF", returnedTo: "ACADEMIC_WING" })).toBe(false);
+    expect(canReadEvent(actor("STUDENT"), app, { submissionId: "HOSPITAL-1", stage: "HOSPITAL", returnedTo: null })).toBe(true);
+  });
+
+  test("TU reads a signed letter only once the student sent it", () => {
+    const resigned = application("TU", "REVISION_REQUIRED");
+    expect(canReadDocument(actor("TU_ADMIN"), resigned, file("SIGNED_CAMPUS_LETTER", 1))).toBe(true);
+    expect(canReadDocument(actor("TU_ADMIN"), resigned, file("SIGNED_CAMPUS_LETTER", 2))).toBe(false);
+  });
+
+  test("a hospital reads only the files and history of requests sent to it", () => {
+    const moved = application("HOSPITAL", "REJECTED");
+    moved.submissions.push({
+      id: "HOSPITAL-2", stage: "HOSPITAL", status: "SUBMITTED", hospitalId: "hospital-b",
+      attachments: ["TU_LETTER-1", "DOCTOR_SLIP-9"],
+    });
+    const [first, second] = [actor("HOSPITAL"), actor("HOSPITAL", { hospitalId: "hospital-b" })];
+    const event = (stage: Stage, submissionId: string) => ({ submissionId, stage, returnedTo: null });
+    for (const kind of ["DOCTOR_SLIP", "APPROVAL_SLIP"] as const) {
+      expect(canReadDocument(first, moved, file(kind, 1))).toBe(true);
+      expect(canReadDocument(first, moved, file(kind, 2))).toBe(false);
+      expect(canReadDocument(second, moved, file(kind, 1))).toBe(false);
+      expect(canReadDocument(second, moved, file(kind, 2))).toBe(true);
+    }
+    expect(canReadDocument(second, moved, file("TU_LETTER"))).toBe(true);
+    // Sent along again from an earlier request.
+    expect(canReadDocument(second, moved, { ...file("DOCTOR_SLIP"), id: "DOCTOR_SLIP-9" })).toBe(true);
+    expect(canReadEvent(first, moved, event("HOSPITAL", "HOSPITAL-1"))).toBe(true);
+    expect(canReadEvent(first, moved, event("HOSPITAL", "HOSPITAL-2"))).toBe(false);
+    expect(canReadEvent(second, moved, event("HOSPITAL", "HOSPITAL-1"))).toBe(false);
+    expect(canReadEvent(second, moved, event("CAMPUS_CHIEF", "CAMPUS_CHIEF-1"))).toBe(false);
   });
 });

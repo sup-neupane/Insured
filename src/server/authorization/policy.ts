@@ -54,12 +54,33 @@ export type ApplicationFacts = {
   campus: string;
   currentStage: Stage;
   /** Oldest attempt first. */
-  submissions: readonly { stage: Stage; status: Status; hospitalId: string | null }[];
+  submissions: readonly {
+    id: string;
+    stage: Stage;
+    status: Status;
+    hospitalId: string | null;
+    /** Ids of the earlier files sent along with it: the approved original and doctor's slips. */
+    attachments: readonly string[];
+  }[];
 };
 
 /** The stage an office role decides; null for students. */
 export function stageOf(role: Role): Stage | null {
   return STAGES.find((stage) => STAGE_ROLE[stage] === role) ?? null;
+}
+
+/** The submissions that reached the actor's office; for a hospital, only those sent to it. */
+function received(actor: Actor, application: ApplicationFacts) {
+  const stage = stageOf(actor.role);
+  return application.submissions.filter((submission) =>
+    submission.stage === stage && submission.status !== "DRAFT"
+    && (actor.role !== "HOSPITAL"
+      || (actor.hospitalId !== null && submission.hospitalId === actor.hospitalId)));
+}
+
+/** The newest submission the actor's office received, if any. */
+export function latestReceived(actor: Actor, application: ApplicationFacts) {
+  return received(actor, application).at(-1);
 }
 
 /**
@@ -69,22 +90,15 @@ export function stageOf(role: Role): Stage | null {
 export function canViewApplication(actor: Actor, application: ApplicationFacts): boolean {
   if (actor.role === "STUDENT") return application.studentId === actor.id;
 
-  const stage = stageOf(actor.role);
-  const received = application.submissions.filter(
-    (submission) => submission.stage === stage && submission.status !== "DRAFT",
-  );
+  const reached = received(actor, application).length > 0;
   switch (actor.role) {
     case "COLLEGE_ADMIN":
     case "ACADEMIC_WING":
     case "CAMPUS_CHIEF":
-      return received.length > 0 && actor.campus !== null && actor.campus === application.campus;
+      return reached && actor.campus !== null && actor.campus === application.campus;
     case "TU_ADMIN":
-      return received.length > 0;
     case "HOSPITAL":
-      return (
-        actor.hospitalId !== null &&
-        received.some((submission) => submission.hospitalId === actor.hospitalId)
-      );
+      return reached;
   }
 }
 
@@ -101,15 +115,31 @@ const READABLE_KINDS: Record<Role, readonly DocumentKind[]> = {
   HOSPITAL: ["TU_LETTER", "DOCTOR_SLIP", "APPROVAL_SLIP"],
 };
 
-export function canReadDocument(actor: Actor, application: ApplicationFacts, kind: DocumentKind): boolean {
-  return READABLE_KINDS[actor.role].includes(kind) && canViewApplication(actor, application);
+/** TU and hospitals read only what was sent to them, or what they produced themselves. */
+export function canReadDocument(
+  actor: Actor,
+  application: ApplicationFacts,
+  document: { id: string; kind: DocumentKind; submissionId: string | null },
+): boolean {
+  if (!READABLE_KINDS[actor.role].includes(document.kind) || !canViewApplication(actor, application)) return false;
+  if (actor.role !== "TU_ADMIN" && actor.role !== "HOSPITAL") return true;
+  return received(actor, application).some(
+    ({ id, attachments }) => id === document.submissionId || attachments.includes(document.id),
+  );
 }
 
 /**
  * Within an application the actor may view: offices read history up to their own stage,
- * plus later returns that came back to it or to an earlier stage.
+ * plus later returns that came back to it or to an earlier stage. A hospital reads only
+ * the history of requests sent to it.
  */
-export function canReadEvent(actor: Actor, event: { stage: Stage; returnedTo: Stage | null }): boolean {
+export function canReadEvent(
+  actor: Actor,
+  application: ApplicationFacts,
+  event: { submissionId: string | null; stage: Stage; returnedTo: Stage | null },
+): boolean {
+  if (actor.role === "HOSPITAL")
+    return received(actor, application).some(({ id }) => id === event.submissionId);
   const own = stageOf(actor.role);
   if (!own) return true;
   const reaches = (stage: Stage) => STAGES.indexOf(stage) <= STAGES.indexOf(own);

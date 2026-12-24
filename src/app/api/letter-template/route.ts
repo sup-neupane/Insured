@@ -7,5 +7,5 @@ export async function GET(request: Request) {
   if (viewer instanceof Response) return viewer;
   const bytes = await readFile(path.join(process.cwd(), "assets", "fsu_letter.pdf")).catch(() => null);
   if (!bytes) return fail(404, "assets/fsu_letter.pdf is missing on the server.");
-  return fileResponse({ bytes, mimeType: "application/pdf", originalName: "fsu_letter.pdf" });
+  return fileResponse({ body: new Uint8Array(bytes), mimeType: "application/pdf", originalName: "fsu_letter.pdf" });
 }

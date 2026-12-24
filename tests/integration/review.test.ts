@@ -84,8 +84,12 @@ const toWing = (role: Role) => act(role, { type: "RETURN", to: "ACADEMIC_WING", 
 const files = (kind?: DocumentKind) => getDb().select().from(documents)
   .where(eq(documents.applicationId, applicationId)).orderBy(asc(documents.createdAt))
   .then((rows) => rows.filter((row) => !kind || row.kind === kind));
-const events = () => getDb().select().from(applicationEvents)
-  .where(eq(applicationEvents.applicationId, applicationId)).orderBy(asc(applicationEvents.id));
+/** Without the record of who opened which file. */
+const events = async () => (await getDb().select().from(applicationEvents)
+  .where(eq(applicationEvents.applicationId, applicationId)).orderBy(asc(applicationEvents.id)))
+  .filter((event) => event.type !== "DOWNLOADED");
+const contents = async (who: Account, id: string) =>
+  new Uint8Array(await new Response((await readDocument(who, id))!.body).arrayBuffer());
 const messages = async (who: Account) => (await getDb().select().from(notifications)
   .where(eq(notifications.userId, who.id)).orderBy(asc(notifications.createdAt)))
   .filter((n) => n.applicationId === applicationId).map((n) => n.message);
@@ -118,7 +122,7 @@ describe("the whole route", () => {
     await approve("CAMPUS_CHIEF");
     expect(await where()).toBe("TU DRAFT 1");
     const [signed] = await files("SIGNED_CAMPUS_LETTER");
-    expect((await readDocument(student, signed!.id))!.bytes.length).toBe(signed!.sizeBytes);
+    expect((await contents(student, signed!.id)).length).toBe(signed!.sizeBytes);
     // Still hidden after signing.
     expect(await readDocument(student, unsigned!.id)).toBeNull();
     expect((await getDashboard(student))!.files.map((f) => [f.kind, f.current]).sort()).toEqual([
@@ -245,7 +249,7 @@ describe("refusals change nothing", () => {
     const bytes = new TextEncoder().encode("not a pdf");
     await refused(() => act("COLLEGE_ADMIN", { type: "APPROVE", comment: "", file: { name: "a.pdf", bytes } }), "Only PDF");
     const [letter] = await files("FSU_LETTER");
-    const same = (await readDocument(user("COLLEGE_ADMIN"), letter!.id))!.bytes;
+    const same = await contents(user("COLLEGE_ADMIN"), letter!.id);
     await refused(
       () => act("COLLEGE_ADMIN", { type: "APPROVE", comment: "", file: { name: "a.pdf", bytes: same } }),
       "the file you downloaded",
