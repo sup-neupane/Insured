@@ -5,21 +5,30 @@ import { Card } from "@/components/card";
 import { EmptyState } from "@/components/empty-state";
 import { PortalBar } from "@/components/portal-bar";
 import { Tag } from "@/components/tag";
+import { DocumentList } from "@/components/review/document-list";
+import { describe, HistoryTable } from "@/components/review/history-table";
+import { StatusTag } from "@/components/status-tag";
 import { STAGE_LABELS, STAGES, STATUS_LABELS } from "@/lib/domain";
+import { studentMaySubmit } from "@/lib/workflow/state-machine";
 import { requirePage } from "@/server/authorization";
 import { canEdit, getDashboard } from "@/server/student/service";
+import { ResubmitForm } from "./resubmit-form";
 
 export const metadata: Metadata = { title: "My application" };
 
-const date = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kathmandu",
-});
-const KIND: Record<string, string> = { FSU_LETTER: "FSU letter", STUDENT_ID: "Student ID card" };
-
 export default async function StudentPage() {
   const viewer = await requirePage("/student");
-  const [data, editable] = await Promise.all([getDashboard(viewer.id), canEdit(viewer.id)]);
+  const [data, editable] = await Promise.all([getDashboard(viewer), canEdit(viewer.id)]);
   const done = data ? STAGES.filter((s) => data.state.stages[s].status === "APPROVED").length : 0;
+
+  const active = data?.application.status === "ACTIVE" ? data : null;
+  const stage = active?.state.currentStage;
+  const status = active && active.state.stages[active.state.currentStage].status;
+  const yourTurn = Boolean(stage && status && studentMaySubmit(stage, status));
+  const refusal = yourTurn && status !== "DRAFT"
+    ? active!.history.find(({ type }) => type === "REJECTED" || type === "RETURNED")
+    : undefined;
+  const signed = data?.files.find((file) => file.kind === "SIGNED_CAMPUS_LETTER" && file.current);
 
   return (
     <>
@@ -27,9 +36,33 @@ export default async function StudentPage() {
       <div className="two">
         <div className="stack">
           <AccountCard viewer={viewer} />
+          {refusal && (
+            <Card>
+              <h3 style={{ marginBottom: 8 }}>{describe(refusal)}</h3>
+              <p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{refusal.comment}</p>
+              {editable && (
+                <p className="soft" style={{ marginTop: 8 }}>
+                  Your letter is saved. Correct it, download it, then upload it with your student ID card.
+                </p>
+              )}
+            </Card>
+          )}
+          {signed && (
+            <Card className="stack">
+              <h3>Your signed campus letter is ready</h3>
+              <div>
+                <a className="btn pri" href={`/api/documents/${signed.id}`} download={signed.originalName}>
+                  Download signed letter
+                </a>
+              </div>
+            </Card>
+          )}
+          {status === "REJECTED" && (stage === "ACADEMIC_WING" || stage === "CAMPUS_CHIEF") && (
+            <ResubmitForm office={STAGE_LABELS[stage]} />
+          )}
           {editable && (
             <div className="row">
-              <ButtonLink href="/student/letter">Write FSU letter</ButtonLink>
+              <ButtonLink href="/student/letter">{refusal ? "Correct FSU letter" : "Write FSU letter"}</ButtonLink>
               <ButtonLink primary href="/student/submit">Upload and submit</ButtonLink>
             </div>
           )}
@@ -40,9 +73,9 @@ export default async function StudentPage() {
               <h3>
                 {data.application.status === "COMPLETED"
                   ? "Completed"
-                  : `With ${STAGE_LABELS[data.state.currentStage]}`}
+                  : yourTurn ? "Waiting for you" : `With ${STAGE_LABELS[data.state.currentStage]}`}
               </h3>
-              <Tag>{STATUS_LABELS[data.state.stages[data.state.currentStage].status]}</Tag>
+              <StatusTag status={data.state.stages[data.state.currentStage].status} />
             </div>
             <p style={{ margin: "14px 0 8px" }}><b>{done} of {STAGES.length} stages done</b></p>
             <div className="bar" style={{ marginBottom: 18 }}>
@@ -74,26 +107,8 @@ export default async function StudentPage() {
       </div>
       {data && (
         <div className="two" style={{ marginTop: 20 }}>
-          <div>
-            <h3 style={{ marginBottom: 10 }}>Documents</h3>
-            {data.files.map((file) => (
-              <a className="item" key={file.id} href={`/api/documents/${file.id}`} download={file.originalName}>
-                <b>{KIND[file.kind] ?? file.kind}</b>
-                <br />
-                <span className="soft">{file.originalName}, {date.format(file.createdAt)}</span>
-              </a>
-            ))}
-          </div>
-          <div>
-            <h3 style={{ marginBottom: 10 }}>History</h3>
-            {data.history.map((event) => (
-              <div className="item" key={event.id}>
-                <b>{event.type.charAt(0) + event.type.slice(1).toLowerCase()}</b>
-                <br />
-                <span className="soft">{STAGE_LABELS[event.stage]}, {date.format(event.createdAt)}</span>
-              </div>
-            ))}
-          </div>
+          <DocumentList files={data.files} />
+          <HistoryTable events={data.history} />
         </div>
       )}
     </>
