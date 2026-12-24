@@ -1,0 +1,227 @@
+import { sql } from "drizzle-orm";
+import {
+  bigserial,
+  boolean,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { APPLICATION_STATUSES, ROLES, STAGES, STATUSES } from "../../lib/domain";
+
+export const roleEnum = pgEnum("role", ROLES);
+export const stageEnum = pgEnum("stage", STAGES);
+export const statusEnum = pgEnum("submission_status", STATUSES);
+export const applicationStatusEnum = pgEnum("application_status", APPLICATION_STATUSES);
+export const documentKindEnum = pgEnum("document_kind", [
+  "FSU_LETTER",
+  "STUDENT_ID",
+  "STAMPED_FSU_LETTER",
+  "CAMPUS_LETTER",
+  "SIGNED_CAMPUS_LETTER",
+  "TU_LETTER",
+  "DOCTOR_SLIP",
+  "APPROVAL_SLIP",
+]);
+export const eventTypeEnum = pgEnum("event_type", [
+  "CREATED",
+  "UPLOADED",
+  "SUBMITTED",
+  "APPROVED",
+  "REJECTED",
+  "RETURNED",
+  "DOWNLOADED",
+]);
+
+const time = (name: string) => timestamp(name, { withTimezone: true });
+const createdAt = () => time("created_at").notNull().defaultNow();
+
+export const hospitals = pgTable("hospitals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    role: roleEnum("role").notNull(),
+    /** Stored in upper case. Students only. */
+    rollNumber: text("roll_number").unique(),
+    /** Stored in lower case. Staff only. */
+    username: text("username").unique(),
+    fullName: text("full_name").notNull(),
+    campus: text("campus"),
+    hospitalId: uuid("hospital_id").references(() => hospitals.id),
+    passwordHash: text("password_hash").notNull(),
+    mustChangePassword: boolean("must_change_password").notNull().default(true),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: time("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    check(
+      "users_login_matches_role",
+      sql`case when ${t.role} = 'STUDENT'
+        then ${t.rollNumber} is not null and ${t.username} is null
+        else ${t.username} is not null and ${t.rollNumber} is null end`,
+    ),
+    check(
+      "users_campus_matches_role",
+      sql`${t.role} in ('TU_ADMIN', 'HOSPITAL') or ${t.campus} is not null`,
+    ),
+    check("users_hospital_matches_role", sql`(${t.role} = 'HOSPITAL') = (${t.hospitalId} is not null)`),
+  ],
+);
+
+export const sessions = pgTable(
+  "sessions",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: time("expires_at").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_user_idx").on(t.userId), index("sessions_expires_idx").on(t.expiresAt)],
+);
+
+export const loginAttempts = pgTable("login_attempts", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  windowStart: time("window_start").notNull(),
+});
+
+export const applications = pgTable(
+  "applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studentId: uuid("student_id")
+      .notNull()
+      .references(() => users.id),
+    campus: text("campus").notNull(),
+    status: applicationStatusEnum("status").notNull().default("ACTIVE"),
+    currentStage: stageEnum("current_stage").notNull().default("COLLEGE_ADMIN"),
+    createdAt: createdAt(),
+    updatedAt: time("updated_at")
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+    completedAt: time("completed_at"),
+  },
+  (t) => [
+    uniqueIndex("applications_one_active_per_student")
+      .on(t.studentId)
+      .where(sql`${t.status} = 'ACTIVE'`),
+    index("applications_student_idx").on(t.studentId),
+  ],
+);
+
+export const stageSubmissions = pgTable(
+  "stage_submissions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    stage: stageEnum("stage").notNull(),
+    attempt: integer("attempt").notNull(),
+    status: statusEnum("status").notNull(),
+    /** The hospital the request was sent to. HOSPITAL stage only. */
+    hospitalId: uuid("hospital_id").references(() => hospitals.id),
+    submittedAt: time("submitted_at"),
+    decidedAt: time("decided_at"),
+    decidedBy: uuid("decided_by").references(() => users.id),
+    /** Set when a return to an earlier stage cancels this attempt. */
+    invalidatedAt: time("invalidated_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("stage_submissions_attempt_unique").on(t.applicationId, t.stage, t.attempt),
+    index("stage_submissions_queue_idx").on(t.stage, t.status),
+    check("stage_submissions_attempt_positive", sql`${t.attempt} > 0`),
+    check("stage_submissions_locked_is_derived", sql`${t.status} <> 'LOCKED'`),
+    check(
+      "stage_submissions_hospital_stage",
+      sql`${t.hospitalId} is null or ${t.stage} = 'HOSPITAL'`,
+    ),
+  ],
+);
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    submissionId: uuid("submission_id").references(() => stageSubmissions.id),
+    kind: documentKindEnum("kind").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    originalName: text("original_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    uploadedBy: uuid("uploaded_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("documents_application_idx").on(t.applicationId),
+    index("documents_submission_idx").on(t.submissionId),
+  ],
+);
+
+/** Append-only: a trigger in the migrations rejects updates and deletes. */
+export const applicationEvents = pgTable(
+  "application_events",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    applicationId: uuid("application_id")
+      .notNull()
+      .references(() => applications.id),
+    submissionId: uuid("submission_id").references(() => stageSubmissions.id),
+    documentId: uuid("document_id").references(() => documents.id),
+    actorId: uuid("actor_id")
+      .notNull()
+      .references(() => users.id),
+    actorRole: roleEnum("actor_role").notNull(),
+    type: eventTypeEnum("type").notNull(),
+    stage: stageEnum("stage").notNull(),
+    fromStatus: statusEnum("from_status"),
+    toStatus: statusEnum("to_status"),
+    comment: text("comment"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("application_events_application_idx").on(t.applicationId, t.id)],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    applicationId: uuid("application_id").references(() => applications.id),
+    message: text("message").notNull(),
+    readAt: time("read_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
+);
