@@ -13,6 +13,9 @@ src/app/                   routes, layouts and server actions; no business rules
 src/components/            reusable UI (Button, Card, Tag, Field, SubNav, EmptyState, Toast, Header)
 src/lib/domain.ts          roles, stages, statuses and their UI labels
 src/lib/workflow/          the state machine: pure, no I/O
+src/lib/review.ts          what differs between the offices: files, labels, texts
+src/server/workflow.ts     loads and saves workflow state, for students and offices
+src/server/review/         office decisions and what an office sees
 src/server/authorization/  the authorization module: policy.ts (pure rules), index.ts (request guards)
 src/server/auth/           passwords, sessions, login, rate limiting
 src/server/db/             Drizzle schema and client
@@ -129,6 +132,34 @@ response status can no longer become 403.
   are also limited to 100 per IP address. Without it, forwarded addresses can be forged, so they
   are ignored.
 - Unknown accounts take the same time and give the same message as wrong passwords.
+
+## Reviews
+
+All offices share `ReviewDashboard`, `DecisionCard` and `src/server/review/service.ts`.
+`REVIEWS` in `src/lib/review.ts` holds what differs. TU and Hospital are configured there, but
+receive nothing until students can submit to them (Phase 4).
+
+- `POST /api/submissions/[id]/decision` takes the exact attempt the reviewer saw, so a page left
+  open cannot decide a newer one.
+- `decide` locks the application row, then saves the status, file, event and notifications in one
+  transaction. A second decision finds the status changed, gets a 409, and its file is removed.
+- An approval needs a file that differs from the one the office downloaded. Reject and return need
+  a comment, which the student can read.
+- Student writes lock the user row (`NO KEY UPDATE`), then the application row.
+
+| Role | Reads these files, once the application reached it |
+| --- | --- |
+| Student | All of their own, except the unsigned campus letter, which stays hidden for good |
+| Campus Admin | FSU letter, student ID card, stamped FSU letter |
+| Academic Wing | Stamped FSU letter, campus letter |
+| Campus Chief | Campus letter, signed campus letter |
+
+Offices read history up to their own stage, plus later returns that came back to them or to an
+earlier office.
+
+After a rejection by Campus Admin, or any revision request, the student edits the saved draft and
+uploads again. After a rejection by Academic Wing or Campus Chief the stage stays there, so the
+student sends the same approved papers with a reply. New papers would need a new stamp.
 
 ## Files and the FSU letter
 
