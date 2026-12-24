@@ -1,46 +1,8 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { PDFDocument } from "pdf-lib";
+import { expect, test } from "@playwright/test";
+import { approve, login, pdf, submitLetter } from "./helpers";
 
 // Needs a student with no application, and one account per campus office at the same campus:
 // E2E_ROLL, E2E_ADMIN, E2E_WING, E2E_CHIEF, all with E2E_PASSWORD (already changed).
-let pages = 0;
-async function pdf(name: string) {
-  const doc = await PDFDocument.create();
-  doc.addPage([400 + ++pages, 500]).drawText(name, { x: 40, y: 440 });
-  return { name, mimeType: "application/pdf", buffer: Buffer.from(await doc.save()) };
-}
-
-async function login(browser: Browser, as: "student" | "staff", identifier: string): Promise<Page> {
-  const context = await browser.newContext(as === "staff" ? { viewport: { width: 1280, height: 900 } } : {});
-  const page = await context.newPage();
-  await page.goto(`/login?as=${as}`);
-  await page.locator('input[name="identifier"]').fill(identifier);
-  await page.locator('input[name="password"]').fill(process.env.E2E_PASSWORD!);
-  await page.locator('input[name="password"]').press("Enter");
-  await page.waitForURL(/\/(student|admin\/.+)$/);
-  return page;
-}
-
-async function submitLetter(page: Page) {
-  await page.goto("/student/submit");
-  await page.getByLabel("Completed FSU letter").setInputFiles(await pdf("fsu.pdf"));
-  await expect(page.locator('input[name="letter"]')).toHaveCount(1);
-  await page.getByLabel("Student ID card").setInputFiles(await pdf("id.pdf"));
-  await expect(page.locator('input[name="idCard"]')).toHaveCount(1);
-  await page.getByRole("button", { name: "Submit to Campus Admin" }).click();
-  await expect(page.getByRole("heading", { name: "With Campus Admin" })).toBeVisible();
-}
-
-async function approve(page: Page, label: string, button: string) {
-  await page.reload();
-  await expect(page.locator("canvas").first()).toBeVisible();
-  await page.getByLabel(label).setInputFiles(await pdf("scan.pdf"));
-  await expect(page.getByRole("heading", { name: "Check the file before approving" })).toBeVisible();
-  await expect(page.locator("form canvas")).toBeVisible();
-  await page.getByRole("button", { name: button }).click();
-  await expect(page.getByText("Approved. The student is notified.")).toBeVisible();
-}
-
 test("revision, resubmission and three approvals", async ({ browser }, info) => {
   test.setTimeout(120_000);
   const student = await login(browser, "student", process.env.E2E_ROLL!);
