@@ -13,9 +13,13 @@ src/app/                   routes, layouts and server actions; no business rules
 src/components/            reusable UI (Button, Card, Tag, Field, SubNav, EmptyState, Toast, Header)
 src/lib/domain.ts          roles, stages, statuses and their UI labels
 src/lib/workflow/          the state machine: pure, no I/O
+src/lib/request.ts         limits and shape of a medical test request
 src/lib/review.ts          what differs between the offices: files, labels, texts
 src/server/workflow.ts     loads and saves workflow state, for students and offices
 src/server/review/         office decisions and what an office sees
+src/server/student/        the student's letter, uploads, submissions and dashboard
+src/server/request/        the medical test request
+src/server/log.ts          errors as text without personal data
 src/server/authorization/  the authorization module: policy.ts (pure rules), index.ts (request guards)
 src/server/auth/           passwords, sessions, login, rate limiting
 src/server/db/             Drizzle schema and client
@@ -34,7 +38,8 @@ docs/reference/            the design specification
 | `login_attempts` | Rate-limit counters, shared by all server processes. |
 | `hospitals` | Hospitals that staff belong to and requests are sent to. |
 | `applications` | One student's paperwork, its `current_stage`, and `ACTIVE` or `COMPLETED`. |
-| `stage_submissions` | One row per attempt at a stage. |
+| `stage_submissions` | One row per attempt at a stage, with the chosen hospital and the original the server attached. |
+| `requested_tests` | One row per medical test in a request to a hospital, with an optional doctor's slip. |
 | `documents` | File metadata. Rows are never overwritten; a new file is a new row. |
 | `application_events` | Append-only history. |
 | `notifications` | Messages for one user. |
@@ -45,6 +50,7 @@ Rules enforced by the database, not only by code:
   number. Campus staff have a campus. Hospital staff, and only they, have a hospital.
 - One `ACTIVE` application per student (partial unique index).
 - One row per application, stage and attempt.
+- A request that left `DRAFT` at `HOSPITAL` has a hospital.
 - Triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on `application_events`.
 
 ## State machine
@@ -136,8 +142,7 @@ response status can no longer become 403.
 ## Reviews
 
 All offices share `ReviewDashboard`, `DecisionCard` and `src/server/review/service.ts`.
-`REVIEWS` in `src/lib/review.ts` holds what differs. TU and Hospital are configured there, but
-receive nothing until students can submit to them (Phase 4).
+`REVIEWS` in `src/lib/review.ts` holds what differs.
 
 - `POST /api/submissions/[id]/decision` takes the exact attempt the reviewer saw, so a page left
   open cannot decide a newer one.
@@ -153,18 +158,42 @@ receive nothing until students can submit to them (Phase 4).
 | Campus Admin | FSU letter, student ID card, stamped FSU letter |
 | Academic Wing | Stamped FSU letter, campus letter |
 | Campus Chief | Campus letter, signed campus letter |
+| TU Admin | Signed campus letters students sent to TU, TU letter |
+| Hospital | TU letter, doctor's slips and approval slip of requests sent to it |
 
 Offices read history up to their own stage, plus later returns that came back to them or to an
-earlier office.
+earlier office. A hospital reads only the history of requests sent to it.
 
 After a rejection by Campus Admin, or any revision request, the student edits the saved draft and
-uploads again. After a rejection by Academic Wing or Campus Chief the stage stays there, so the
-student sends the same approved papers with a reply. New papers would need a new stamp.
+uploads again. After a rejection by Academic Wing or Campus Chief, or a rejection or revision
+request by TU, the stage stays there, so the student sends the same approved papers with a reply.
+New papers would need a new stamp.
+
+## TU and Hospital
+
+- The student submits to TU with one action that carries no file and no id. The server picks the
+  approved original (`approvedOriginal`), checks its checksum, and stores it in
+  `stage_submissions.attached_document_id`. The TU letter is attached to a hospital request the same way.
+- TU can return a faulty campus letter to Academic Wing. That withdraws the signed letter, so only
+  the one signed after it can be sent. TU cannot read the new one before the student sends it.
+- `POST /api/requests` takes the hospital, the tests and new slips in one request. Nothing
+  medical is stored before the student sends it. All slips together can have 30 MB.
+- After a refusal the student corrects the tests, may keep earlier slips and may choose another
+  hospital. Each hospital reads only its own request, slips, history and decision.
+- The hospital's approval covers the whole request and completes the application. The student can
+  then start a new one; `/student?id=` opens the earlier ones, which are read-only.
+
+Medical data (tests, slips, comments at the Hospital stage) is read only by the student and the
+hospital the request was sent to. It never appears in notifications. Server logs go through
+`describeError`, because the message of a failed query contains its values. Other offices see that
+an application is with a hospital, but not which one or what it decided.
 
 ## Files and the FSU letter
 
 - `src/server/storage` is the only code that knows where files live. Keys are random; there are
   no file URLs. `/api/documents/[id]` and `/api/uploads/[id]` authorize every read.
+- Files are streamed with `no-store`. Every read of a document is saved first as a `DOWNLOADED`
+  event with its reader and purpose (`preview` or `download`). The history pages leave these out.
 - `letter_drafts` and `draft_uploads` hold work before submission. Submitting moves uploads into
   `documents` in one transaction. Document rows and their files are never changed.
 - The browser draws each textbox to a PNG so it shapes Devanagari, then pdf-lib places it.
