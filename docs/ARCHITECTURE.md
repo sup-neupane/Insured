@@ -1,0 +1,140 @@
+# Architecture
+
+Insured digitizes the student medical insurance paperwork at Pulchowk Campus (TU). It moves
+documents between offices; it does not provide insurance. Offices print, stamp and sign
+offline, then upload the scanned copy.
+
+Stack: Next.js App Router, strict TypeScript, Bun, PostgreSQL, Drizzle.
+
+## Folders
+
+```text
+src/app/                   routes, layouts and server actions; no business rules
+src/components/            reusable UI (Button, Card, Tag, Field, SubNav, EmptyState, Toast, Header)
+src/lib/domain.ts          roles, stages, statuses and their UI labels
+src/lib/workflow/          the state machine: pure, no I/O
+src/server/authorization/  the authorization module: policy.ts (pure rules), index.ts (request guards)
+src/server/auth/           passwords, sessions, login, rate limiting
+src/server/db/             Drizzle schema and client
+drizzle/                   generated SQL migrations
+scripts/                   command-line tools (migrate, create accounts)
+tests/unit, tests/integration
+docs/reference/            the design specification
+```
+
+## Data model
+
+| Table | Purpose |
+| --- | --- |
+| `users` | One role each. Students have a `roll_number`; everyone else a `username`. |
+| `sessions` | SHA-256 of the session token, owner and expiry. |
+| `login_attempts` | Rate-limit counters, shared by all server processes. |
+| `hospitals` | Hospitals that staff belong to and requests are sent to. |
+| `applications` | One student's paperwork, its `current_stage`, and `ACTIVE` or `COMPLETED`. |
+| `stage_submissions` | One row per attempt at a stage. |
+| `documents` | File metadata. Rows are never overwritten; a new file is a new row. |
+| `application_events` | Append-only history. |
+| `notifications` | Messages for one user. |
+
+Rules enforced by the database, not only by code:
+
+- A student has a roll number, a campus and no username. Staff have a username and no roll
+  number. Campus staff have a campus. Hospital staff, and only they, have a hospital.
+- One `ACTIVE` application per student (partial unique index).
+- One row per application, stage and attempt.
+- Triggers reject `UPDATE`, `DELETE` and `TRUNCATE` on `application_events`.
+
+## State machine
+
+`src/lib/workflow/state-machine.ts` is the only code that decides a status. It takes the
+current state, the actor's role and an action. It returns either a refusal, or the next state
+plus the exact row changes to save. Callers save those changes in one transaction, with the
+application row locked, together with the event and the notification.
+
+Stages, in order: `COLLEGE_ADMIN`, `ACADEMIC_WING`, `CAMPUS_CHIEF`, `TU`, `HOSPITAL`.
+
+| Status | Meaning |
+| --- | --- |
+| `LOCKED` | Not reached, or invalidated by a return. Derived, never stored: there is no live row. |
+| `DRAFT` | Waiting for the student's first submit. |
+| `SUBMITTED` | Waiting for the office. |
+| `APPROVED` | The office approved this attempt. |
+| `REJECTED` | Refused. The student may submit a new attempt at the same stage. |
+| `REVISION_REQUIRED` | Sent back for correction. |
+
+| Action | Who | From | Result |
+| --- | --- | --- | --- |
+| `SUBMIT` | Student | `DRAFT` | `SUBMITTED` |
+| `SUBMIT` | Student | `REJECTED`, `REVISION_REQUIRED` | New attempt, `SUBMITTED` |
+| `APPROVE` | Stage's office | `SUBMITTED` | `APPROVED`; the next stage opens |
+| `REJECT` | Stage's office | `SUBMITTED` | `REJECTED`; the stage stays current |
+| `RETURN` | Stage's office | `SUBMITTED` | See below |
+
+An approval opens `ACADEMIC_WING` and `CAMPUS_CHIEF` as `SUBMITTED` (automatic forwarding), and
+`TU` and `HOSPITAL` as `DRAFT` (the student must submit). Approving `HOSPITAL` completes the
+application.
+
+| Return from | To the student | To `ACADEMIC_WING` |
+| --- | --- | --- |
+| `COLLEGE_ADMIN` | Same stage | |
+| `ACADEMIC_WING` | Restarts at `COLLEGE_ADMIN` | |
+| `CAMPUS_CHIEF` | Restarts at `COLLEGE_ADMIN` | Yes |
+| `TU` | Same stage | Yes |
+| `HOSPITAL` | Same stage | |
+
+The stage that receives a return becomes `REVISION_REQUIRED`. Every later stage is invalidated:
+its rows keep their status and files for history, get an `invalidated_at` time, and read as
+`LOCKED`. When a stage opens again it starts a new attempt.
+
+When a letter comes back to `ACADEMIC_WING` in `REVISION_REQUIRED`, the office itself must act,
+not the student. It may approve (a new attempt with a new file), reject, or return it to the
+student.
+
+Interpretation to confirm: the requirements list no return for `COLLEGE_ADMIN`, but later phases
+need every campus office to be able to request a revision, so it can return to the student.
+
+## Permissions
+
+`src/server/authorization` is the only place that answers "may this user do this?".
+
+- `policy.ts` holds the pure rules: which dashboard belongs to which role, who may see an
+  application, and who may act on a stage.
+- `index.ts` holds the request guards. Each page and each action calls one itself, because a
+  layout or proxy does not protect a server action. There is no `proxy.ts`.
+
+| Role | Page | Sees |
+| --- | --- | --- |
+| `STUDENT` | `/student` | Their own applications |
+| `COLLEGE_ADMIN` ("Campus Admin") | `/admin/campus` | Their campus, once submitted to their stage |
+| `ACADEMIC_WING` | `/admin/academic-wing` | Their campus, once it reached their stage |
+| `CAMPUS_CHIEF` | `/admin/campus-chief` | Their campus, once it reached their stage |
+| `TU_ADMIN` | `/admin/tu` | Applications submitted to TU |
+| `HOSPITAL` | `/hospital` | Requests sent to their hospital |
+
+`/admin` redirects each of the four admin roles to its own page. Logged-out users are redirected
+to `/login`. A wrong role gets a 403 response.
+
+Do not add a `loading.tsx` or a `Suspense` boundary above a guard. Once streaming starts, the
+response status can no longer become 403.
+
+## Authentication
+
+- Students log in with roll number and password, staff with username and password. There is no
+  sign-up; `bun run accounts:create` creates accounts from a CSV.
+- Passwords use Argon2id. Temporary passwords must be changed before any other page opens, and
+  changing a password ends the user's other sessions.
+- The cookie holds a random 256-bit token; the database holds only its hash. Cookies are
+  `httpOnly`, `sameSite=lax`, and `secure` in production. Sessions end after 12 hours.
+- Failed logins are limited to 10 per account in 15 minutes. With `TRUSTED_PROXY_HOPS` set, they
+  are also limited to 100 per IP address. Without it, forwarded addresses can be forged, so they
+  are ignored.
+- Unknown accounts take the same time and give the same message as wrong passwords.
+
+## UI
+
+`docs/reference/demo-html.html` is the only design specification. `src/app/globals.css` carries
+its rules over unchanged, and marks the few additions at the end. Quicksand, Figtree and Deva
+were extracted from it into `public/fonts`.
+
+The extracted Deva file is a subset holding only the letters of "दर्ता चलानी". Other Nepali text
+falls back to a system font, so Phase 2 needs a full Devanagari font.
