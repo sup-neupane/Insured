@@ -16,6 +16,8 @@ export type ReviewConfig = {
   title: string;
   /** Shown when nothing is waiting. */
   emptyText: string;
+  /** Shown above the queue. */
+  queueNote?: string;
   /** The file the office works from. */
   input: DocumentKind;
   /** The scanned file an approval must carry. */
@@ -68,9 +70,10 @@ export const REVIEWS: Record<Stage, ReviewConfig> = {
   HOSPITAL: {
     title: "Hospital portal",
     emptyText: "Students show up here after they send their TU letter and medical tests.",
+    queueNote: "Cleared by campus and TU",
     input: "TU_LETTER",
     output: "APPROVAL_SLIP",
-    task: "Review the request, stamp the approval slip, then upload the scan.",
+    task: "Review the tests and the TU letter, stamp the approval slip, then upload the scan. Approval covers the whole request.",
     approveLabel: "Approve and send to student",
     approvedMessage: "The hospital approved your request. The approval slip is ready to download.",
   },

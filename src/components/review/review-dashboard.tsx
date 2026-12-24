@@ -17,6 +17,7 @@ import { getReview } from "@/server/review/service";
 import { DecisionCard } from "./decision-card";
 import { DocumentList } from "./document-list";
 import { HistoryTable } from "./history-table";
+import { RequestDetails } from "./request-details";
 import { StudentDetails } from "./student-details";
 
 const querySchema = z.object({
@@ -34,7 +35,7 @@ export async function ReviewDashboard({
   query: Record<string, string | string[] | undefined>;
 }) {
   const stage = stageOf(viewer.role)!;
-  const { title, emptyText } = REVIEWS[stage];
+  const { title, emptyText, queueNote } = REVIEWS[stage];
   const { filter, page, id } = querySchema.parse(query);
   const [rows, pending] = await Promise.all([getQueue(viewer, filter, page), countPending(viewer)]);
   const queue = rows.slice(0, QUEUE_PAGE);
@@ -63,6 +64,7 @@ export async function ReviewDashboard({
       <div className="two">
         <div>
           {queue.length === 0 && <AccountCard viewer={viewer} />}
+          {queueNote && queue.length > 0 && <p className="soft" style={{ marginBottom: 10 }}>{queueNote}</p>}
           {queue.map((row) => (
             <Link
               key={row.id}
@@ -97,16 +99,20 @@ export async function ReviewDashboard({
 }
 
 function Review({ review, stage }: { review: NonNullable<Awaited<ReturnType<typeof getReview>>>; stage: Stage }) {
-  const { application, state, student, submission, waiting, files, history } = review;
+  const { application, state, student, submission, request, waiting, files, history } = review;
   const { input, output } = REVIEWS[stage];
   // Files come newest first.
   const received = files.find((file) => file.kind === input);
   const issued = submission.status === "APPROVED" ? files.find((file) => file.kind === output) : undefined;
   const shown = issued ?? received;
-  const status = state.stages[state.currentStage].status;
+  // What a hospital decided is between the student and that hospital.
+  const status = state.currentStage !== "HOSPITAL" ? state.stages[state.currentStage].status
+    : stage === "HOSPITAL" ? submission.status : null;
+  const completed = application.status === "COMPLETED" && (stage !== "HOSPITAL" || submission.status === "APPROVED");
 
   return (
     <div className="stack">
+      {request && <RequestDetails request={request} preview />}
       {shown && <FilePreview key={shown.id} url={`/api/documents/${shown.id}`} mimeType={shown.mimeType} name={shown.originalName} tall />}
       {waiting && (
         <DecisionCard
@@ -120,11 +126,11 @@ function Review({ review, stage }: { review: NonNullable<Awaited<ReturnType<type
       <Card>
         <div className="row sp" style={{ marginBottom: 14 }}>
           <h3>
-            {application.status === "COMPLETED"
+            {completed
               ? "Completed"
-              : waiting ? "Student details" : `Now at ${STAGE_LABELS[state.currentStage]}`}
+              : waiting || stage === "HOSPITAL" ? "Student details" : `Now at ${STAGE_LABELS[state.currentStage]}`}
           </h3>
-          <StatusTag status={status} />
+          {status && <StatusTag status={status} />}
         </div>
         <StudentDetails student={student}>
           <div className="sum">
