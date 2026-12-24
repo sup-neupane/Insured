@@ -130,6 +130,15 @@ response status can no longer become 403.
   are ignored.
 - Unknown accounts take the same time and give the same message as wrong passwords.
 
+## Files and the FSU letter
+
+- `src/server/storage` is the only code that knows where files live. Keys are random; there are
+  no file URLs. `/api/documents/[id]` and `/api/uploads/[id]` authorize every read.
+- `letter_drafts` and `draft_uploads` hold work before submission. Submitting moves uploads into
+  `documents` in one transaction. Document rows and their files are never changed.
+- The browser draws each textbox to a PNG so it shapes Devanagari, then pdf-lib places it.
+  Box coordinates are PDF points on the displayed page, so zoom does not affect them.
+  
 ## UI
 
 `docs/reference/demo-html.html` is the only design specification. `src/app/globals.css` carries
