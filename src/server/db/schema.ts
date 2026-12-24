@@ -225,3 +225,28 @@ export const notifications = pgTable(
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
 );
+
+
+export const letterDrafts = pgTable("letter_drafts", {
+  studentId: uuid("student_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  boxes: jsonb("boxes").$type<unknown[]>().notNull(),
+  revision: integer("revision").notNull(),
+  updatedAt: time("updated_at").notNull().defaultNow(),
+});
+
+/** Uploads not yet submitted. Submitting moves them into `documents`. */
+export const draftUploads = pgTable(
+  "draft_uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    studentId: uuid("student_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: documentKindEnum("kind").notNull(),
+    storageKey: text("storage_key").notNull().unique(),
+    originalName: text("original_name").notNull(),
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    sha256: text("sha256").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique("draft_uploads_one_per_kind").on(t.studentId, t.kind)],
+);
