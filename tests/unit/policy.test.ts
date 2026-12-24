@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { ROLES, STAGES, type Role, type Stage, type Status } from "@/lib/domain";
+import { ROLES, STAGES, type Role, type Stage, type Status, type DocumentKind } from "@/lib/domain";
 import {
   canDecide,
+  canReadDocument,
+  canReadEvent,
   canOpenPage,
   canSubmit,
   canViewApplication,
@@ -128,5 +130,29 @@ describe("applications", () => {
   test("an unsent draft is invisible to the office", () => {
     expect(canViewApplication(actor("TU_ADMIN"), application("TU", "DRAFT"))).toBe(false);
     expect(canViewApplication(actor("HOSPITAL"), application("HOSPITAL", "DRAFT"))).toBe(false);
+  });
+});
+
+describe("documents and history", () => {
+  test("each role reads only the files it works with, and never before its stage", () => {
+    const readers = (kind: DocumentKind, stage: Stage) =>
+      ROLES.filter((role) => canReadDocument(actor(role), application(stage), kind));
+    expect(readers("FSU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
+    expect(readers("STUDENT_ID", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
+    expect(readers("STAMPED_FSU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN", "ACADEMIC_WING"]);
+    expect(readers("CAMPUS_LETTER", "HOSPITAL")).toEqual(["ACADEMIC_WING", "CAMPUS_CHIEF"]);
+    expect(readers("SIGNED_CAMPUS_LETTER", "HOSPITAL")).toEqual(["STUDENT", "CAMPUS_CHIEF", "TU_ADMIN"]);
+    expect(readers("STAMPED_FSU_LETTER", "COLLEGE_ADMIN")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
+    expect(readers("CAMPUS_LETTER", "ACADEMIC_WING")).toEqual(["ACADEMIC_WING"]);
+  });
+
+  test("offices read history up to their stage, and returns that reach them", () => {
+    const wing = actor("ACADEMIC_WING");
+    expect(canReadEvent(wing, { stage: "COLLEGE_ADMIN", returnedTo: null })).toBe(true);
+    expect(canReadEvent(wing, { stage: "CAMPUS_CHIEF", returnedTo: null })).toBe(false);
+    expect(canReadEvent(wing, { stage: "CAMPUS_CHIEF", returnedTo: "ACADEMIC_WING" })).toBe(true);
+    expect(canReadEvent(wing, { stage: "HOSPITAL", returnedTo: "HOSPITAL" })).toBe(false);
+    expect(canReadEvent(actor("COLLEGE_ADMIN"), { stage: "CAMPUS_CHIEF", returnedTo: "ACADEMIC_WING" })).toBe(false);
+    expect(canReadEvent(actor("STUDENT"), { stage: "HOSPITAL", returnedTo: null })).toBe(true);
   });
 });

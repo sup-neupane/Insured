@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
+import type { QueueFilter } from "@/lib/review";
 import { getDb } from "./db";
 import { applications, notifications, stageSubmissions, users } from "./db/schema";
 import { queueScope } from "./authorization/scope";
@@ -22,11 +23,17 @@ export async function getActiveApplication(studentId: string) {
   return row ?? null;
 }
 
-/** Submissions waiting for the actor's office, oldest first. */
-export function getQueue(actor: Actor) {
+export const QUEUE_PAGE = 50;
+
+/**
+ * One page of the actor's queue, plus one row if there is a next page. Waiting submissions
+ * come oldest first, decided ones newest first.
+ */
+export function getQueue(actor: Actor, filter: QueueFilter = "pending", page = 0) {
   return getDb()
     .select({
       id: stageSubmissions.id,
+      applicationId: applications.id,
       status: stageSubmissions.status,
       studentName: users.fullName,
       rollNumber: users.rollNumber,
@@ -34,15 +41,31 @@ export function getQueue(actor: Actor) {
     .from(stageSubmissions)
     .innerJoin(applications, eq(applications.id, stageSubmissions.applicationId))
     .innerJoin(users, eq(users.id, applications.studentId))
-    .where(queueScope(actor))
-    .orderBy(asc(stageSubmissions.submittedAt), asc(stageSubmissions.createdAt))
-    .limit(50);
+    .where(queueScope(actor, filter))
+    .orderBy(
+      ...(filter === "pending"
+        ? [asc(stageSubmissions.submittedAt), asc(stageSubmissions.createdAt)]
+        : [desc(stageSubmissions.decidedAt)]),
+      asc(stageSubmissions.id),
+    )
+    .limit(QUEUE_PAGE + 1)
+    .offset(page * QUEUE_PAGE);
+}
+
+export async function countPending(actor: Actor): Promise<number> {
+  const [row] = await getDb()
+    .select({ total: count() })
+    .from(stageSubmissions)
+    .innerJoin(applications, eq(applications.id, stageSubmissions.applicationId))
+    .where(queueScope(actor));
+  return row?.total ?? 0;
 }
 
 export function getNotifications(userId: string) {
   return getDb()
     .select({
       id: notifications.id,
+      applicationId: notifications.applicationId,
       message: notifications.message,
       readAt: notifications.readAt,
       createdAt: notifications.createdAt,
@@ -51,6 +74,13 @@ export function getNotifications(userId: string) {
     .where(eq(notifications.userId, userId))
     .orderBy(desc(notifications.createdAt))
     .limit(50);
+}
+
+export async function markNotificationsRead(userId: string) {
+  await getDb()
+    .update(notifications)
+    .set({ readAt: new Date() })
+    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
 }
 
 export async function countUnreadNotifications(userId: string): Promise<number> {

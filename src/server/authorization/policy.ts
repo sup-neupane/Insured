@@ -1,4 +1,6 @@
-import { STAGE_ROLE, STAGES, type Role, type Stage, type Status } from "@/lib/domain";
+import {
+  DOCUMENT_KINDS, STAGE_ROLE, STAGES, type DocumentKind, type Role, type Stage, type Status,
+} from "@/lib/domain";
 
 /** The pure half of the authorization module: no requests, no database. */
 
@@ -84,6 +86,34 @@ export function canViewApplication(actor: Actor, application: ApplicationFacts):
         received.some((submission) => submission.hospitalId === actor.hospitalId)
       );
   }
+}
+
+/**
+ * The files each role works with: what it receives and what it produces. The unsigned
+ * campus letter is missing from the student's list on purpose.
+ */
+const READABLE_KINDS: Record<Role, readonly DocumentKind[]> = {
+  STUDENT: DOCUMENT_KINDS.filter((kind) => kind !== "CAMPUS_LETTER"),
+  COLLEGE_ADMIN: ["FSU_LETTER", "STUDENT_ID", "STAMPED_FSU_LETTER"],
+  ACADEMIC_WING: ["STAMPED_FSU_LETTER", "CAMPUS_LETTER"],
+  CAMPUS_CHIEF: ["CAMPUS_LETTER", "SIGNED_CAMPUS_LETTER"],
+  TU_ADMIN: ["SIGNED_CAMPUS_LETTER", "TU_LETTER"],
+  HOSPITAL: ["TU_LETTER", "DOCTOR_SLIP", "APPROVAL_SLIP"],
+};
+
+export function canReadDocument(actor: Actor, application: ApplicationFacts, kind: DocumentKind): boolean {
+  return READABLE_KINDS[actor.role].includes(kind) && canViewApplication(actor, application);
+}
+
+/**
+ * Within an application the actor may view: offices read history up to their own stage,
+ * plus later returns that came back to it or to an earlier stage.
+ */
+export function canReadEvent(actor: Actor, event: { stage: Stage; returnedTo: Stage | null }): boolean {
+  const own = stageOf(actor.role);
+  if (!own) return true;
+  const reaches = (stage: Stage) => STAGES.indexOf(stage) <= STAGES.indexOf(own);
+  return reaches(event.stage) || (event.returnedTo !== null && reaches(event.returnedTo));
 }
 
 /**

@@ -36,6 +36,16 @@ export function setUpTestDatabase() {
   });
 }
 
+/**
+ * The message a promise fails with. Use this instead of `expect(promise).rejects`, which
+ * blocks Bun's event loop and hangs when the promise is a database transaction.
+ */
+export async function failure(promise: Promise<unknown>): Promise<string> {
+  const error = await promise.then(() => null, (e: Error) => e);
+  if (!error) throw new Error("It did not fail.");
+  return error.message;
+}
+
 export const PASSWORD = "correct horse battery";
 
 /** One ready-to-use account per role. The login name is the role in the right case. */

@@ -1,16 +1,10 @@
 import type { Metadata } from "next";
-import { OfficeDashboard } from "@/components/office-dashboard";
+import { ReviewDashboard } from "@/components/review/review-dashboard";
 import { requirePage } from "@/server/authorization";
 
 export const metadata: Metadata = { title: "TU Admin" };
 
-export default async function TuAdminPage() {
+export default async function TuAdminPage({ searchParams }: PageProps<"/admin/tu">) {
   const viewer = await requirePage("/admin/tu");
-  return (
-    <OfficeDashboard
-      viewer={viewer}
-      title="TU Admin"
-      emptyText="Signed campus letters show up here after students submit them."
-    />
-  );
+  return <ReviewDashboard viewer={viewer} query={await searchParams} />;
 }

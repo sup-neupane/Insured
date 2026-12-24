@@ -12,6 +12,8 @@ type Drag = { id: string; mode: "move" | "size"; px: number; py: number; start: 
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
+const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
 export function LetterEditor({ initial, initialRevision, readOnly }: Props) {
   const [template, setTemplate] = useState<Uint8Array | null>(null);
   const [boxes, setBoxes] = useState(initial);
@@ -49,7 +51,7 @@ export function LetterEditor({ initial, initialRevision, readOnly }: Props) {
   }
 
   function add(page: number) {
-    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const id = newId();
     const view = pages[page]!.getViewport({ scale: 1 });
     const w = Math.min(220, view.width - 40);
     setBoxes((all) => [...all, { id, page, x: 40, y: 40, w, h: size * LINE_HEIGHT, size, text: "" }]);
