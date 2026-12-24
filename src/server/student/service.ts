@@ -1,22 +1,23 @@
 import { createHash } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { TextBox, UploadKind } from "@/lib/letter";
 import {
-  readState, startApplication, studentMaySubmit, transition, type RowChange,
+  readState, startApplication, studentMaySubmit, transition,
 } from "@/lib/workflow/state-machine";
-import { canViewApplication, type Actor } from "../authorization/policy";
+import { canReadDocument, type Actor } from "../authorization/policy";
 import { getDb } from "../db";
 import {
   applicationEvents, applications, documents, draftUploads, letterDrafts,
-  notifications, stageSubmissions, users,
+  stageSubmissions, users,
 } from "../db/schema";
 import { validateFile } from "../files/validate";
 import { getStorage, newStorageKey } from "../storage";
+import {
+  applyChanges, describeEvents, loadApplication, markCurrent, notifyOffice, type Db, type Tx,
+} from "../workflow";
 
 export class StudentError extends Error {}
 export type Student = Actor & { fullName: string };
-type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
-type Db = Tx | ReturnType<typeof getDb>;
 
 async function activeApplication(db: Db, studentId: string) {
   const [application] = await db.select().from(applications)
@@ -35,9 +36,20 @@ export async function canEdit(studentId: string, db: Db = getDb()) {
   return currentStage === "COLLEGE_ADMIN" && studentMaySubmit(currentStage, stages[currentStage].status);
 }
 
-/** Serializes every write by one student, then checks the stage is still open. */
+/**
+ * Serializes every write by one student, also with office decisions on their application.
+ * NO KEY UPDATE lets a decision insert a notification for this student meanwhile, so the
+ * two locks cannot deadlock.
+ */
 async function lockStudent(tx: Tx, studentId: string) {
-  await tx.execute(sql`select 1 from ${users} where id = ${studentId} for update`);
+  await tx.execute(sql`select 1 from ${users} where id = ${studentId} for no key update`);
+  await tx.execute(sql`select 1 from ${applications}
+    where student_id = ${studentId} and status = 'ACTIVE' for update`);
+}
+
+/** Locks the student, then checks the letter may still be changed. */
+async function lockEditable(tx: Tx, studentId: string) {
+  await lockStudent(tx, studentId);
   if (!(await canEdit(studentId, tx))) throw new StudentError("Your application is already submitted.");
 }
 
@@ -48,7 +60,7 @@ export async function getDraft(studentId: string) {
 
 export function saveDraft(studentId: string, boxes: TextBox[], revision: number) {
   return getDb().transaction(async (tx) => {
-    await lockStudent(tx, studentId);
+    await lockEditable(tx, studentId);
     const [current] = await tx.select().from(letterDrafts).where(eq(letterDrafts.studentId, studentId));
     if ((current?.revision ?? 0) !== revision)
       throw new StudentError("This draft was saved elsewhere. Reload before saving.");
@@ -70,7 +82,7 @@ export async function saveUpload(studentId: string, kind: UploadKind, name: stri
   await storage.put(storageKey, bytes);
   try {
     const replaced = await getDb().transaction(async (tx) => {
-      await lockStudent(tx, studentId);
+      await lockEditable(tx, studentId);
       const [old] = await tx.delete(draftUploads)
         .where(and(eq(draftUploads.studentId, studentId), eq(draftUploads.kind, kind))).returning();
       await tx.insert(draftUploads).values({ studentId, kind, storageKey, ...meta });
@@ -90,41 +102,16 @@ export async function readUpload(studentId: string, id: string) {
 }
 
 export async function readDocument(viewer: Actor, id: string) {
-  const [row] = await getDb().select({ file: documents, application: applications })
-    .from(documents)
-    .innerJoin(applications, eq(applications.id, documents.applicationId))
-    .where(eq(documents.id, id));
-  if (!row) return null;
-  const submissions = await getDb().select().from(stageSubmissions)
-    .where(eq(stageSubmissions.applicationId, row.application.id))
-    .orderBy(asc(stageSubmissions.attempt));
-  if (!canViewApplication(viewer, { ...row.application, submissions })) return null;
-  return { ...row.file, bytes: await getStorage().get(row.file.storageKey) };
-}
-
-async function applyChanges(tx: Tx, applicationId: string, changes: RowChange[]) {
-  for (const change of changes) {
-    const submittedAt = change.type !== "invalidate" && change.status === "SUBMITTED" ? new Date() : undefined;
-    const where = and(
-      eq(stageSubmissions.applicationId, applicationId),
-      eq(stageSubmissions.stage, change.stage),
-      eq(stageSubmissions.attempt, change.attempt),
-    );
-    if (change.type === "open") {
-      const { stage, attempt, status } = change;
-      await tx.insert(stageSubmissions).values({ applicationId, stage, attempt, status, submittedAt });
-    } else if (change.type === "update") {
-      await tx.update(stageSubmissions).set({ status: change.status, submittedAt }).where(where);
-    } else {
-      await tx.update(stageSubmissions).set({ invalidatedAt: new Date() }).where(where);
-    }
-  }
+  const [file] = await getDb().select().from(documents).where(eq(documents.id, id));
+  const loaded = file && (await loadApplication(getDb(), file.applicationId));
+  if (!loaded || !canReadDocument(viewer, loaded.facts, file.kind)) return null;
+  return { ...file, bytes: await getStorage().get(file.storageKey) };
 }
 
 /** `ids` are the files the student previewed. */
 export function submitApplication(student: Student, ids: { letter: string; idCard: string }) {
   return getDb().transaction(async (tx) => {
-    await lockStudent(tx, student.id);
+    await lockEditable(tx, student.id);
     const uploads = await tx.select().from(draftUploads).where(eq(draftUploads.studentId, student.id));
     const letter = uploads.find((u) => u.kind === "FSU_LETTER" && u.id === ids.letter);
     const idCard = uploads.find((u) => u.kind === "STUDENT_ID" && u.id === ids.idCard);
@@ -168,28 +155,56 @@ export function submitApplication(student: Student, ids: { letter: string; idCar
     });
     await tx.delete(draftUploads).where(eq(draftUploads.studentId, student.id));
 
-    const admins = await tx.select({ id: users.id }).from(users).where(and(
-      eq(users.role, "COLLEGE_ADMIN"), eq(users.campus, application.campus), eq(users.isActive, true),
-    ));
-    if (admins.length)
-      await tx.insert(notifications).values(admins.map((admin) => ({
-        userId: admin.id, applicationId: application.id,
-        message: `${student.fullName} submitted an application.`,
-      })));
+    await notifyOffice(tx, application, stage, `${student.fullName} submitted an application.`);
     return application.id;
   });
 }
 
-export async function getDashboard(studentId: string) {
+/**
+ * After Academic Wing or Campus Chief rejects: sends the same approved papers to that office
+ * again with an explanation. New papers would need Campus Admin's stamp, so they are only
+ * possible when an office requests a revision.
+ */
+export function resubmit(student: Student, note: string) {
+  return getDb().transaction(async (tx) => {
+    await lockStudent(tx, student.id);
+    const active = await activeApplication(tx, student.id);
+    if (!active) throw new StudentError("This application cannot be submitted now.");
+    const { application, state } = active;
+    const stage = state.currentStage;
+    const result = transition(state, "STUDENT", { type: "SUBMIT" });
+    if (!result.ok || (stage !== "ACADEMIC_WING" && stage !== "CAMPUS_CHIEF"))
+      throw new StudentError("This application cannot be submitted now.");
+
+    await applyChanges(tx, application.id, result.changes);
+    const [submission] = await tx.select().from(stageSubmissions).where(and(
+      eq(stageSubmissions.applicationId, application.id),
+      eq(stageSubmissions.stage, stage),
+      eq(stageSubmissions.attempt, result.state.stages[stage].attempt),
+    ));
+    await tx.insert(applicationEvents).values({
+      applicationId: application.id, submissionId: submission!.id,
+      actorId: student.id, actorRole: "STUDENT", stage, type: "SUBMITTED",
+      fromStatus: state.stages[stage].status, toStatus: "SUBMITTED", comment: note,
+    });
+    await notifyOffice(tx, application, stage, `${student.fullName} submitted their application again.`);
+  });
+}
+
+export async function getDashboard(student: Actor) {
   const db = getDb();
   const [application] = await db.select().from(applications)
-    .where(eq(applications.studentId, studentId)).orderBy(desc(applications.createdAt)).limit(1);
+    .where(eq(applications.studentId, student.id)).orderBy(desc(applications.createdAt)).limit(1);
   if (!application) return null;
-  const rows = await db.select().from(stageSubmissions)
-    .where(eq(stageSubmissions.applicationId, application.id));
+  const { rows, state, facts } = (await loadApplication(db, application.id))!;
   const files = await db.select().from(documents)
     .where(eq(documents.applicationId, application.id)).orderBy(desc(documents.createdAt));
   const history = await db.select().from(applicationEvents)
     .where(eq(applicationEvents.applicationId, application.id)).orderBy(desc(applicationEvents.id));
-  return { application, state: readState(application, rows), files, history };
+  return {
+    application,
+    state,
+    files: markCurrent(files.filter((file) => canReadDocument(student, facts, file.kind)), rows),
+    history: describeEvents(student, history),
+  };
 }

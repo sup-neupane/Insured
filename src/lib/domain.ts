@@ -57,5 +57,28 @@ export const STATUS_LABELS: Record<Status, string> = {
   REVISION_REQUIRED: "Revision required",
 };
 
+export const DOCUMENT_KINDS = [
+  "FSU_LETTER",
+  "STUDENT_ID",
+  "STAMPED_FSU_LETTER",
+  "CAMPUS_LETTER",
+  "SIGNED_CAMPUS_LETTER",
+  "TU_LETTER",
+  "DOCTOR_SLIP",
+  "APPROVAL_SLIP",
+] as const;
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
+
+export const DOCUMENT_LABELS: Record<DocumentKind, string> = {
+  FSU_LETTER: "FSU letter",
+  STUDENT_ID: "Student ID card",
+  STAMPED_FSU_LETTER: "Stamped FSU letter",
+  CAMPUS_LETTER: "Campus letter",
+  SIGNED_CAMPUS_LETTER: "Signed campus letter",
+  TU_LETTER: "TU letter",
+  DOCTOR_SLIP: "Doctor's slip",
+  APPROVAL_SLIP: "Approval slip",
+};
+
 export const APPLICATION_STATUSES = ["ACTIVE", "COMPLETED"] as const;
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];

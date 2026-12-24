@@ -1,15 +1,18 @@
 import { and, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import type { QueueFilter } from "@/lib/review";
 import { officeMayDecide } from "@/lib/workflow/state-machine";
 import { applications, stageSubmissions } from "../db/schema";
 import { stageOf, type Actor } from "./policy";
 
 const NOTHING = sql`false`;
+const DECIDED = { approved: "APPROVED", rejected: "REJECTED", revision: "REVISION_REQUIRED" } as const;
 
 /**
- * `canDecide` as a query filter, over `stage_submissions` joined with `applications`:
- * the submissions waiting for this office. Matches nothing for students.
+ * An office's queue as a query filter, over `stage_submissions` joined with `applications`.
+ * "pending" is `canDecide`: what waits for this office now. The other filters match the
+ * latest attempt at its stage by status. Matches nothing for students.
  */
-export function queueScope(actor: Actor): SQL {
+export function queueScope(actor: Actor, filter: QueueFilter = "pending"): SQL {
   const stage = stageOf(actor.role);
   if (!stage) return NOTHING;
 
@@ -25,13 +28,19 @@ export function queueScope(actor: Actor): SQL {
   const waiting = (["SUBMITTED", "REVISION_REQUIRED"] as const).filter((status) =>
     officeMayDecide(stage, status),
   );
+  const matches =
+    filter === "pending"
+      ? and(
+          eq(applications.status, "ACTIVE"),
+          eq(applications.currentStage, stage),
+          inArray(stageSubmissions.status, waiting),
+          isNull(stageSubmissions.invalidatedAt),
+        )
+      : eq(stageSubmissions.status, DECIDED[filter]);
   return (
     and(
-      eq(applications.status, "ACTIVE"),
-      eq(applications.currentStage, stage),
       eq(stageSubmissions.stage, stage),
-      inArray(stageSubmissions.status, waiting),
-      isNull(stageSubmissions.invalidatedAt),
+      matches,
       // A resubmission replaces the attempt it corrects.
       sql`not exists (
         select 1 from ${stageSubmissions} newer

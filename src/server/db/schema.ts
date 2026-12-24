@@ -14,22 +14,13 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { APPLICATION_STATUSES, ROLES, STAGES, STATUSES } from "../../lib/domain";
+import { APPLICATION_STATUSES, DOCUMENT_KINDS, ROLES, STAGES, STATUSES } from "../../lib/domain";
 
 export const roleEnum = pgEnum("role", ROLES);
 export const stageEnum = pgEnum("stage", STAGES);
 export const statusEnum = pgEnum("submission_status", STATUSES);
 export const applicationStatusEnum = pgEnum("application_status", APPLICATION_STATUSES);
-export const documentKindEnum = pgEnum("document_kind", [
-  "FSU_LETTER",
-  "STUDENT_ID",
-  "STAMPED_FSU_LETTER",
-  "CAMPUS_LETTER",
-  "SIGNED_CAMPUS_LETTER",
-  "TU_LETTER",
-  "DOCTOR_SLIP",
-  "APPROVAL_SLIP",
-]);
+export const documentKindEnum = pgEnum("document_kind", DOCUMENT_KINDS);
 export const eventTypeEnum = pgEnum("event_type", [
   "CREATED",
   "UPLOADED",

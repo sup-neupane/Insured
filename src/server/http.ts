@@ -1,6 +1,8 @@
 import "server-only";
+import { MAX_FILE_BYTES } from "@/lib/letter";
 import { getViewer, type Viewer } from "./authorization";
 import { FileError } from "./files/validate";
+import { ReviewError } from "./review/service";
 import { StudentError } from "./student/service";
 
 export const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -36,8 +38,21 @@ export async function readCapped(request: Request, limit: number): Promise<Uint8
   return new Uint8Array(Buffer.concat(chunks));
 }
 
+/** A form with one file, within the upload limit. */
+export async function readUploadForm(request: Request): Promise<FormData> {
+  const raw = await readCapped(request, MAX_FILE_BYTES + 64 * 1024);
+  try {
+    return await new Response(raw, {
+      headers: { "content-type": request.headers.get("content-type") ?? "" },
+    }).formData();
+  } catch {
+    throw new FileError("The upload is not valid.");
+  }
+}
+
 export function errorResponse(error: unknown) {
   if (error instanceof FileError) return fail(400, error.message);
+  if (error instanceof ReviewError) return fail(error.status, error.message);
   if (error instanceof StudentError) return fail(409, error.message);
   console.error(error);
   return fail(500, "Something went wrong.");
