@@ -43,6 +43,7 @@ docs/reference/            the design specification
 | `documents` | File metadata. Rows are never overwritten; a new file is a new row. |
 | `application_events` | Append-only history. |
 | `notifications` | Messages for one user. |
+| `insurance_items`, `insurance_hospitals` | Official information shown to students, loaded from `data/insurance.json`. The hospital list is separate from `hospitals`, which have accounts. |
 
 Rules enforced by the database, not only by code:
 
@@ -187,6 +188,22 @@ Medical data (tests, slips, comments at the Hospital stage) is read only by the 
 hospital the request was sent to. It never appears in notifications. Server logs go through
 `describeError`, because the message of a failed query contains its values. Other offices see that
 an application is with a hospital, but not which one or what it decided.
+
+## Tracking
+
+- The student's journey view is `src/app/student/journey.tsx`; `src/lib/journey.ts` decides the
+  next action and which comment belongs to which stage.
+- `src/server/history.ts` pages the timeline. `historyScope` is `canReadEvent` as a query filter.
+- The Notifications link polls `/api/notifications/unread` every 30 seconds while the tab is
+  visible, and refreshes the page data when the count changes.
+- There is no `loading.tsx` (see Permissions). Forms and file previews show their own pending state.
+
+## Security
+
+- `next.config.ts` sets the CSP and other headers. `script-src` allows inline scripts, because
+  Next.js needs them and nonces would need a `proxy.ts`.
+- CSRF: server actions and API writes require the request's `Origin` to match the host, and the
+  cookie is `sameSite=lax`.
 
 ## Files and the FSU letter
 
