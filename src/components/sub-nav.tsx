@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export type SubNavLink = { href: string; label: string; active?: boolean };
+export type SubNavLink = { href: string; label: ReactNode; active?: boolean };
 
 /** The sub-heading row: page title on the left, page links and actions on the right. */
 export function SubNav({

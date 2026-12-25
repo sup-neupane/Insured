@@ -12,7 +12,8 @@ export async function apiViewer(request: Request, onlyStudent = true): Promise<V
   if (request.method !== "GET") {
     const origin = request.headers.get("origin");
     const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-    if (!origin || new URL(origin).host !== host) return fail(403, "Cross-site request refused.");
+    // `Origin: null` and other unparsable values are refused, not thrown on.
+    if (!origin || URL.parse(origin)?.host !== host) return fail(403, "Cross-site request refused.");
   }
   const viewer = await getViewer();
   if (!viewer) return fail(401, "Log in again.");

@@ -12,6 +12,7 @@ bun install
 cp .env.example .env
 docker compose up -d --wait
 bun run db:migrate
+bun run insurance:seed
 bun run dev
 ```
 
@@ -41,6 +42,19 @@ created. Add `--create-hospitals` to create hospitals that are not in the databa
 
 Git ignores `accounts.csv` and `*.credentials.csv`.
 
+## Insurance information
+
+The student dashboard shows what `bun run insurance:seed` loaded from `data/insurance.json`.
+See [docs/INSURANCE_DATA.md](docs/INSURANCE_DATA.md). Use only official data.
+
+## Environment variables
+
+| Name | Required | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | PostgreSQL connection string. |
+| `STORAGE_DIR` | In production | Folder for uploaded files, `storage` by default. |
+| `TRUSTED_PROXY_HOPS` | No | Number of reverse proxies that append to `X-Forwarded-For`. 0 by default. |
+
 ## Checks
 
 ```sh
@@ -56,5 +70,39 @@ first.
 
 ## Deployment
 
-The session cookie is `secure` in production, so serve the app over HTTPS. Behind reverse proxies,
-set `TRUSTED_PROXY_HOPS` to their number to also limit logins per IP address.
+Run one long-lived server with a persistent disk. Serverless and ephemeral hosts lose the
+uploaded files.
+
+```sh
+bun install --frozen-lockfile
+bun run db:migrate
+bun run insurance:seed
+bun run build
+bun run start
+```
+
+- Serve it over HTTPS only. The session cookie is `secure` and the app sends HSTS.
+- Set `STORAGE_DIR` to an absolute path on the persistent disk, outside the release folder.
+  Several app servers would need to share that folder.
+- Behind reverse proxies, set `TRUSTED_PROXY_HOPS` to their number. They must pass the public
+  host in `Host` or `X-Forwarded-Host`, or every form is refused as cross-site.
+- Sessions end 12 hours after login.
+
+## Backups
+
+The database and the files belong together. Back up the database first, then the files: files
+are never rewritten, so the later file copy holds everything the database names.
+
+```sh
+pg_dump --format=custom --file=insured.dump "$DATABASE_URL"
+tar -czf insured-files.tar.gz -C "$STORAGE_DIR" .
+```
+
+To restore, into an empty database and folder:
+
+```sh
+pg_restore --no-owner --dbname="$DATABASE_URL" insured.dump
+tar -xzf insured-files.tar.gz -C "$STORAGE_DIR"
+```
+
+Both contain medical and personal data: encrypt them and limit who can read them.

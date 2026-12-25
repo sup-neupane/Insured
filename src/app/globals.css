@@ -82,3 +82,13 @@ a.item{color:inherit;text-decoration:none}
 .grip{position:absolute;width:32px;height:32px;display:grid;place-items:center;background:var(--ink);color:#fff;border-radius:8px;touch-action:none;cursor:move;user-select:none}
 .grip.move{left:-16px;top:-34px}.grip.size{right:-18px;bottom:-34px;cursor:nwse-resize}
 .preview{margin-top:8px;padding:8px;max-height:360px;overflow:auto}
+/* Added for Phase 5. */
+.wrapped{overflow-wrap:anywhere;white-space:pre-wrap}
+td{vertical-align:top;overflow-wrap:anywhere}
+.steps small{display:block}.steps small.note{color:var(--ink);margin-top:3px}
+.steps .bad .dot{border-color:var(--red);color:var(--red)}
+.pager{margin-top:12px}
+button.item{color:inherit;cursor:pointer}
+a.item:hover,button.item:hover{border-color:var(--ink)}
+.hospitals{margin-top:16px}
+.contact{display:inline-block;color:inherit;padding:8px 16px 8px 0}

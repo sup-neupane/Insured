@@ -31,9 +31,9 @@ export function FilePreview({ url, mimeType, name, tall }: Props) {
   return (
     <div ref={ref} className="letter preview" style={tall ? { maxHeight: "75vh" } : undefined}>
       {isPdf ? (
-        (failed ? "Could not load the file." : error) ?? pages.map((page, i) => (
+        (failed ? "Could not load the file." : error) ?? (pages.length === 0 ? <p className="soft">Loading file</p> : pages.map((page, i) => (
           <PageCanvas key={i} page={page} scale={Math.max(0, width) / page.getViewport({ scale: 1 }).width} />
-        ))
+        )))
       ) : (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={url} alt={name} style={{ maxWidth: "100%" }} />

@@ -128,6 +128,17 @@ export function canReadDocument(
   );
 }
 
+/** The stages at or before the actor's own; null when the role is not limited by stage. */
+export function readableStages(role: Role): Stage[] | null {
+  const own = stageOf(role);
+  return own ? STAGES.slice(0, STAGES.indexOf(own) + 1) : null;
+}
+
+/** For a hospital: the requests sent to it. */
+export function receivedIds(actor: Actor, application: ApplicationFacts): string[] {
+  return received(actor, application).map(({ id }) => id);
+}
+
 /**
  * Within an application the actor may view: offices read history up to their own stage,
  * plus later returns that came back to it or to an earlier stage. A hospital reads only

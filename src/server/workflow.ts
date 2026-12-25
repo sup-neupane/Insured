@@ -2,10 +2,9 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { STAGE_ROLE, type DocumentKind, type Stage } from "@/lib/domain";
 import { isOfficeFile } from "@/lib/review";
 import { readState, type RowChange } from "@/lib/workflow/state-machine";
-import { canReadEvent, type Actor, type ApplicationFacts } from "./authorization/policy";
 import type { getDb } from "./db";
 import {
-  applicationEvents, applications, documents, hospitals, notifications, requestedTests, stageSubmissions, users,
+  applications, documents, hospitals, notifications, requestedTests, stageSubmissions, users,
 } from "./db/schema";
 
 /** Loading and saving workflow state, shared by the student and the review services. */
@@ -13,7 +12,6 @@ import {
 export type Tx = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 export type Db = Tx | ReturnType<typeof getDb>;
 export type Submission = typeof stageSubmissions.$inferSelect & { attachments: string[] };
-type Event = typeof applicationEvents.$inferSelect;
 
 /** With `lock`, no other decision or submission can change the application until commit. */
 export async function loadApplication(db: Db, id: string, { lock = false } = {}) {
@@ -93,17 +91,6 @@ export function markCurrent<T extends { id: string; submissionId: string | null;
     return { ...file, current };
   });
 }
-
-/** The history the viewer may read, in the shape the pages show. */
-export function describeEvents(viewer: Actor, application: ApplicationFacts, events: Event[]) {
-  return events
-    .map(({ id, submissionId, type, stage, comment, metadata, createdAt }) => ({
-      id, submissionId, type, stage, comment, createdAt,
-      returnedTo: (metadata?.returnedTo as Stage | undefined) ?? null,
-    }))
-    .filter((event) => canReadEvent(viewer, application, event));
-}
-export type HistoryEvent = ReturnType<typeof describeEvents>[number];
 
 /** The tests of one request to a hospital, or null at other stages and before it is sent. */
 export async function getRequest(db: Db, submission: { id: string; hospitalId: string | null } | undefined) {

@@ -6,7 +6,7 @@ const PORTALS: { href: string; title: string; text: string; icon: ReactNode }[] 
   {
     href: "/student",
     title: "Student portal",
-    text: "Fill in one form and follow every step.",
+    text: "Write your letter and follow every step.",
     icon: <path d="M15 14h13l6 6v16H15zM20 24h9M20 30h9" />,
   },
   {
@@ -18,15 +18,16 @@ const PORTALS: { href: string; title: string; text: string; icon: ReactNode }[] 
   {
     href: "/hospital",
     title: "Hospital portal",
-    text: "Confirm treatment and see the covered cost.",
+    text: "Review test requests and issue approval slips.",
     icon: <path d="M24 14v20M14 24h20" />,
   },
 ];
 
+// Only what the app itself shows. Add figures here once the office confirms them.
 const FACTS = [
-  { value: "1 form", text: "in place of 7 office visits" },
-  { value: "90%", text: "of treatment cost covered by SWSD" },
-  { value: "3 portals", text: "sharing the same claim" },
+  { value: "1 place", text: "for your letters and their status" },
+  { value: "5 stages", text: "you can follow online" },
+  { value: "3 portals", text: "sharing the same application" },
 ];
 
 export default function HomePage() {

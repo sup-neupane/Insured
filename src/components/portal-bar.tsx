@@ -2,6 +2,7 @@ import { logout } from "@/app/actions";
 import { DASHBOARDS, type Viewer } from "@/server/authorization";
 import { countUnreadNotifications } from "@/server/queries";
 import { SubNav, type SubNavLink } from "./sub-nav";
+import { UnreadLabel } from "./unread-label";
 
 /** The sub-heading row of every logged-in page, with notifications and logout. */
 export async function PortalBar({
@@ -30,7 +31,7 @@ export async function PortalBar({
         ]),
         {
           href: "/notifications",
-          label: unread > 0 ? `Notifications (${unread})` : "Notifications",
+          label: <UnreadLabel key={unread} initial={unread} />,
           active: page === "notifications",
         },
       ]}

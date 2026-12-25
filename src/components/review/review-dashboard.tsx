@@ -24,6 +24,7 @@ const querySchema = z.object({
   filter: z.enum(QUEUE_FILTERS).catch("pending"),
   page: z.coerce.number().int().min(0).max(10_000).catch(0),
   id: z.uuid().optional().catch(undefined),
+  history: z.coerce.number().int().min(0).max(10_000).catch(0),
 });
 
 /** The whole workspace of an office: filters, queue and the selected application. */
@@ -36,11 +37,11 @@ export async function ReviewDashboard({
 }) {
   const stage = stageOf(viewer.role)!;
   const { title, emptyText, queueNote } = REVIEWS[stage];
-  const { filter, page, id } = querySchema.parse(query);
+  const { filter, page, id, history } = querySchema.parse(query);
   const [rows, pending] = await Promise.all([getQueue(viewer, filter, page), countPending(viewer)]);
   const queue = rows.slice(0, QUEUE_PAGE);
   const selected = id ?? queue[0]?.applicationId;
-  const review = selected ? await getReview(viewer, selected) : null;
+  const review = selected ? await getReview(viewer, selected, history) : null;
 
   const href = (next: { filter?: string; page?: number; id?: string }) => {
     const params = new URLSearchParams({ filter: next.filter ?? filter });
@@ -85,7 +86,11 @@ export async function ReviewDashboard({
           </div>
         </div>
         {review ? (
-          <Review review={review} stage={stage} />
+          <Review
+            review={review}
+            stage={stage}
+            historyHref={(n) => `${href({ page, id: review.application.id })}&history=${n}`}
+          />
         ) : id ? (
           <EmptyState title="Application not found">It is not with your office.</EmptyState>
         ) : filter === "pending" ? (
@@ -98,7 +103,13 @@ export async function ReviewDashboard({
   );
 }
 
-function Review({ review, stage }: { review: NonNullable<Awaited<ReturnType<typeof getReview>>>; stage: Stage }) {
+function Review({
+  review, stage, historyHref,
+}: {
+  review: NonNullable<Awaited<ReturnType<typeof getReview>>>;
+  stage: Stage;
+  historyHref: (page: number) => string;
+}) {
   const { application, state, student, submission, request, waiting, files, history } = review;
   const { input, output } = REVIEWS[stage];
   // Files come newest first.
@@ -143,7 +154,7 @@ function Review({ review, stage }: { review: NonNullable<Awaited<ReturnType<type
         </StudentDetails>
       </Card>
       <DocumentList files={files} />
-      <HistoryTable events={history} />
+      <HistoryTable events={history} page={review.historyPage} pages={review.historyPages} href={historyHref} />
     </div>
   );
 }
