@@ -10,11 +10,19 @@ export async function PUT(request: Request) {
   if (viewer instanceof Response) return viewer;
   try {
     const text = new TextDecoder().decode(await readCapped(request, 500_000));
-    const parsed = body.safeParse(JSON.parse(text));
+    const parsed = body.safeParse(parseJson(text));
     if (!parsed.success) return fail(400, "The draft is not valid.");
     const revision = await saveDraft(viewer.id, parsed.data.boxes, parsed.data.revision);
     return Response.json({ revision });
   } catch (error) {
     return errorResponse(error);
+  }
+}
+/** Swallows the parser's error, which would quote the letter it failed on into the log. */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
   }
 }
