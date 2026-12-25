@@ -14,7 +14,8 @@
     "test:integration": "bun test tests/integration",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun scripts/migrate.ts",
-    "accounts:create": "bun scripts/create-accounts.ts"
+    "accounts:create": "bun scripts/create-accounts.ts",
+    "insurance:seed": "bun scripts/seed-insurance.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

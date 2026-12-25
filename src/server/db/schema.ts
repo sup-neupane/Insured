@@ -22,6 +22,7 @@ export const stageEnum = pgEnum("stage", STAGES);
 export const statusEnum = pgEnum("submission_status", STATUSES);
 export const applicationStatusEnum = pgEnum("application_status", APPLICATION_STATUSES);
 export const documentKindEnum = pgEnum("document_kind", DOCUMENT_KINDS);
+export const insuranceCategoryEnum = pgEnum("insurance_category", ["COVERED", "NOT_COVERED", "DISCOUNT"]);
 export const eventTypeEnum = pgEnum("event_type", [
   "CREATED",
   "UPLOADED",
@@ -119,6 +120,7 @@ export const applications = pgTable(
       .on(t.studentId)
       .where(sql`${t.status} = 'ACTIVE'`),
     index("applications_student_idx").on(t.studentId),
+    index("applications_campus_idx").on(t.campus),
   ],
 );
 
@@ -146,6 +148,7 @@ export const stageSubmissions = pgTable(
   (t) => [
     unique("stage_submissions_attempt_unique").on(t.applicationId, t.stage, t.attempt),
     index("stage_submissions_queue_idx").on(t.stage, t.status),
+    index("stage_submissions_hospital_idx").on(t.hospitalId, t.status),
     check("stage_submissions_attempt_positive", sql`${t.attempt} > 0`),
     check("stage_submissions_locked_is_derived", sql`${t.status} <> 'LOCKED'`),
     check(
@@ -241,7 +244,10 @@ export const notifications = pgTable(
     readAt: time("read_at"),
     createdAt: createdAt(),
   },
-  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
+  (t) => [
+    index("notifications_user_idx").on(t.userId, t.createdAt),
+    index("notifications_unread_idx").on(t.userId).where(sql`${t.readAt} is null`),
+  ],
 );
 
 
@@ -268,3 +274,21 @@ export const draftUploads = pgTable(
   },
   (t) => [unique("draft_uploads_one_per_kind").on(t.studentId, t.kind)],
 );
+
+/** Official insurance information, loaded by `bun run insurance:seed`. */
+export const insuranceItems = pgTable("insurance_items", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  category: insuranceCategoryEnum("category").notNull(),
+  position: integer("position").notNull(),
+  title: text("title").notNull(),
+  details: text("details"),
+});
+
+/** The public directory. Separate from `hospitals`, which are the ones that have accounts. */
+export const insuranceHospitals = pgTable("insurance_hospitals", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  address: text("address").notNull(),
+  phones: text("phones").array().notNull(),
+  email: text("email"),
+});
