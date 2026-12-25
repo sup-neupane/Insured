@@ -141,7 +141,7 @@ test("a new application, with refusals at TU and Hospital", async ({ browser }, 
 
   // The first application is still there.
   await student.goto("/student");
-  await student.locator('section a[href^="/student?id="]').last().click();
+  await student.locator('section a.item[href^="/student?id="]').last().click();
   await expect(student.getByText("2. Chest X-ray")).toBeVisible();
   await download(student, "Download approval slip");
   await student.screenshot({ path: info.outputPath("earlier.png"), fullPage: true });
