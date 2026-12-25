@@ -6,7 +6,7 @@ import { findViewer, SESSION_COOKIE, type Viewer } from "../auth/sessions";
 import { canOpenPage, type ProtectedPage } from "./policy";
 
 export * from "./policy";
-export { queueScope } from "./scope";
+export { historyScope, queueScope } from "./scope";
 export type { Viewer };
 
 /** The logged-in user or null, read once per request. */

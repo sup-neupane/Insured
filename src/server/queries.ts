@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNull, sql } from "drizzle-orm";
 import type { QueueFilter } from "@/lib/review";
 import { getDb } from "./db";
 import { applications, notifications, stageSubmissions, users } from "./db/schema";
@@ -61,19 +61,32 @@ export async function countPending(actor: Actor): Promise<number> {
   return row?.total ?? 0;
 }
 
-export function getNotifications(userId: string) {
+export const NOTIFICATION_PAGE = 20;
+
+/** One page, newest first, plus one row if there is a next page. */
+export function getNotifications(userId: string, page = 0) {
   return getDb()
     .select({
       id: notifications.id,
-      applicationId: notifications.applicationId,
       message: notifications.message,
       readAt: notifications.readAt,
       createdAt: notifications.createdAt,
     })
     .from(notifications)
     .where(eq(notifications.userId, userId))
-    .orderBy(desc(notifications.createdAt))
-    .limit(50);
+    .orderBy(desc(notifications.createdAt), desc(notifications.id))
+    .limit(NOTIFICATION_PAGE + 1)
+    .offset(page * NOTIFICATION_PAGE);
+}
+
+/** Marks one of the user's own notifications read. Null if it is not theirs. */
+export async function openNotificationFor(userId: string, id: string) {
+  const [row] = await getDb()
+    .update(notifications)
+    .set({ readAt: sql`coalesce(${notifications.readAt}, now())` })
+    .where(and(eq(notifications.id, id), eq(notifications.userId, userId)))
+    .returning({ applicationId: notifications.applicationId });
+  return row ?? null;
 }
 
 export async function markNotificationsRead(userId: string) {

@@ -10,35 +10,38 @@ import { Tag } from "@/components/tag";
 import { DocumentList } from "@/components/review/document-list";
 import { describe, HistoryTable } from "@/components/review/history-table";
 import { RequestDetails } from "@/components/review/request-details";
-import { StatusTag } from "@/components/status-tag";
-import { STAGE_LABELS, STAGES, STATUS_LABELS } from "@/lib/domain";
+import { STAGE_LABELS } from "@/lib/domain";
 import { formatDate } from "@/lib/format";
 import { studentMaySubmit } from "@/lib/workflow/state-machine";
 import { requirePage } from "@/server/authorization";
 import { canEdit, getDashboard } from "@/server/student/service";
+import { InsuranceSection } from "./insurance-section";
+import { Journey } from "./journey";
 import { ReadyCard } from "./ready-card";
 import { ResubmitForm } from "./resubmit-form";
 import { SendToTuForm } from "./send-to-tu-form";
 
 export const metadata: Metadata = { title: "My application" };
 
-const idSchema = z.uuid().optional().catch(undefined);
+const querySchema = z.object({
+  id: z.uuid().optional().catch(undefined),
+  history: z.coerce.number().int().min(0).max(10_000).catch(0),
+});
 
 export default async function StudentPage({ searchParams }: PageProps<"/student">) {
   const viewer = await requirePage("/student");
-  const id = idSchema.parse((await searchParams).id);
-  const [data, mayEdit] = await Promise.all([getDashboard(viewer, id), canEdit(viewer.id)]);
+  const { id, history } = querySchema.parse(await searchParams);
+  const [data, mayEdit] = await Promise.all([getDashboard(viewer, id, history), canEdit(viewer.id)]);
   // An earlier application is only for reading.
   const latest = data ? data.application.id === data.applications[0]!.id : !id;
   const editable = mayEdit && latest;
-  const done = data ? STAGES.filter((s) => data.state.stages[s].status === "APPROVED").length : 0;
 
   const active = data?.application.status === "ACTIVE" ? data : null;
   const stage = active?.state.currentStage;
   const status = active && active.state.stages[active.state.currentStage].status;
   const yourTurn = Boolean(stage && status && studentMaySubmit(stage, status));
   const refusal = yourTurn && status !== "DRAFT"
-    ? active!.history.find(({ type }) => type === "REJECTED" || type === "RETURNED")
+    ? active!.decisions.find(({ type }) => type === "REJECTED" || type === "RETURNED")
     : undefined;
   const completed = data?.application.status === "COMPLETED";
 
@@ -84,44 +87,10 @@ export default async function StudentPage({ searchParams }: PageProps<"/student"
             </div>
           )}
         </div>
-        {data ? (
-          <Card>
-            <div className="row sp">
-              <h3>
-                {completed
-                  ? "Completed"
-                  : yourTurn ? "Waiting for you" : `With ${STAGE_LABELS[data.state.currentStage]}`}
-              </h3>
-              <StatusTag status={data.state.stages[data.state.currentStage].status} />
-            </div>
-            <p style={{ margin: "14px 0 8px" }}><b>{done} of {STAGES.length} stages done</b></p>
-            <div className="bar" style={{ marginBottom: 18 }}>
-              <i style={{ width: `${(done / STAGES.length) * 100}%` }} />
-            </div>
-            <ol className="steps">
-              {STAGES.map((stage, i) => {
-                const { status } = data.state.stages[stage];
-                const ok = status === "APPROVED";
-                const now = data.application.status === "ACTIVE" && data.state.currentStage === stage;
-                return (
-                  <li key={stage} className={ok ? "ok" : now ? "now" : undefined}>
-                    <span className="dot">{ok ? "✓" : i + 1}</span>
-                    <span>
-                      <b>{STAGE_LABELS[stage]}</b>
-                      <small>{STATUS_LABELS[status]}</small>
-                    </span>
-                    {now && <Tag>Current</Tag>}
-                  </li>
-                );
-              })}
-            </ol>
-          </Card>
-        ) : id ? (
+        {!data && id ? (
           <EmptyState title="Application not found">It is not one of yours.</EmptyState>
         ) : (
-          <EmptyState title="No application yet">
-            Your insurance application and its progress will show up here.
-          </EmptyState>
+          <Journey state={data?.state ?? null} decisions={data?.decisions} />
         )}
       </div>
       {data && (
@@ -151,9 +120,15 @@ export default async function StudentPage({ searchParams }: PageProps<"/student"
               </section>
             )}
           </div>
-          <HistoryTable events={data.history} />
+          <HistoryTable
+            events={data.history}
+            page={data.historyPage}
+            pages={data.historyPages}
+            href={(page) => `/student?id=${data.application.id}&history=${page}`}
+          />
         </div>
       )}
+      <InsuranceSection />
     </>
   );
 }

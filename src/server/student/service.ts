@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { DocumentKind, Stage } from "@/lib/domain";
 import type { TextBox, UploadKind } from "@/lib/letter";
 import { startApplication, studentMaySubmit, transition } from "@/lib/workflow/state-machine";
@@ -10,9 +10,10 @@ import {
   stageSubmissions, users,
 } from "../db/schema";
 import { validateFile } from "../files/validate";
+import { getDecisions, getHistory } from "../history";
 import { getStorage, newStorageKey } from "../storage";
 import {
-  applyChanges, describeEvents, getRequest, loadApplication, markCurrent, notifyOffice,
+  applyChanges, getRequest, loadApplication, markCurrent, notifyOffice,
   type Db, type Submission, type Tx,
 } from "../workflow";
 
@@ -258,7 +259,7 @@ export function resubmit(student: Student, note: string) {
 }
 
 /** One of the student's applications, by default the newest, and a list of all of them. */
-export async function getDashboard(student: Actor, id?: string) {
+export async function getDashboard(student: Actor, id?: string, historyPage = 0) {
   const db = getDb();
   const all = await db.select({
     id: applications.id, status: applications.status, createdAt: applications.createdAt,
@@ -268,9 +269,10 @@ export async function getDashboard(student: Actor, id?: string) {
   const { application, rows, state, facts } = (await loadApplication(db, chosen.id))!;
   const files = await db.select().from(documents)
     .where(eq(documents.applicationId, application.id)).orderBy(desc(documents.createdAt));
-  const history = await db.select().from(applicationEvents)
-    .where(and(eq(applicationEvents.applicationId, application.id), ne(applicationEvents.type, "DOWNLOADED")))
-    .orderBy(desc(applicationEvents.id));
+  const [history, decisions] = await Promise.all([
+    getHistory(student, application.id, facts, historyPage),
+    getDecisions(student, application.id, facts),
+  ]);
   return {
     applications: all,
     application,
@@ -278,6 +280,7 @@ export async function getDashboard(student: Actor, id?: string) {
     /** The newest request sent to a hospital. */
     request: await getRequest(db, rows.findLast((row) => row.stage === "HOSPITAL" && row.status !== "DRAFT")),
     files: markCurrent(files.filter((file) => canReadDocument(student, facts, file)), rows),
-    history: describeEvents(student, facts, history),
+    ...history,
+    decisions,
   };
 }

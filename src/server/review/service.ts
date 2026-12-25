@@ -1,4 +1,4 @@
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { STAGE_LABELS, type Stage } from "@/lib/domain";
 import { MAX_COMMENT, REVIEWS } from "@/lib/review";
 import { officeMayDecide, transition, type Action, type ReturnTarget } from "@/lib/workflow/state-machine";
@@ -10,8 +10,9 @@ import {
   applicationEvents, applications, documents, notifications, stageSubmissions, users,
 } from "../db/schema";
 import { validateFile } from "../files/validate";
+import { getHistory } from "../history";
 import { getStorage, newStorageKey } from "../storage";
-import { applyChanges, describeEvents, getRequest, loadApplication, markCurrent, notifyOffice } from "../workflow";
+import { applyChanges, getRequest, loadApplication, markCurrent, notifyOffice } from "../workflow";
 
 export class ReviewError extends Error {
   constructor(message: string, readonly status: 400 | 404 | 409) {
@@ -153,7 +154,7 @@ function studentMessage(stage: Stage, action: Action): string {
 }
 
 /** One application as an office may see it, or null. */
-export async function getReview(office: Actor, applicationId: string) {
+export async function getReview(office: Actor, applicationId: string, historyPage = 0) {
   const db = getDb();
   const own = stageOf(office.role);
   const loaded = await loadApplication(db, applicationId);
@@ -161,14 +162,12 @@ export async function getReview(office: Actor, applicationId: string) {
 
   const { application, rows, state, facts } = loaded;
   const submission = rows.find((row) => row.id === latestReceived(office, facts)?.id)!;
-  const [[student], files, events, request] = await Promise.all([
+  const [[student], files, history, request] = await Promise.all([
     db.select({ fullName: users.fullName, rollNumber: users.rollNumber, campus: users.campus })
       .from(users).where(eq(users.id, application.studentId)),
     db.select().from(documents)
       .where(eq(documents.applicationId, applicationId)).orderBy(desc(documents.createdAt)),
-    db.select().from(applicationEvents)
-      .where(and(eq(applicationEvents.applicationId, applicationId), ne(applicationEvents.type, "DOWNLOADED")))
-      .orderBy(desc(applicationEvents.id)),
+    getHistory(office, applicationId, facts, historyPage),
     getRequest(db, submission),
   ]);
   return {
@@ -180,6 +179,6 @@ export async function getReview(office: Actor, applicationId: string) {
     waiting: application.status === "ACTIVE" && canDecide(office, facts)
       && officeMayDecide(own, state.stages[own].status),
     files: markCurrent(files.filter((file) => canReadDocument(office, facts, file)), rows),
-    history: describeEvents(office, facts, events),
+    ...history,
   };
 }
