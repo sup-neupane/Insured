@@ -1,5 +1,5 @@
 import { LineCapStyle, rgb, type PDFDocument, type PDFPage } from "pdf-lib";
-import { fitSignature, LETTER, strokePath, type Stroke } from "@/lib/letter-layout";
+import { LETTER } from "@/lib/letter-layout";
 
 /** Drawing on a letter in the browser. Positions are points from the top left; `y` is the middle of a line. */
 
@@ -75,10 +75,14 @@ export function drawDots(page: PDFPage, x: number, y: number, end: number = LETT
   });
 }
 
-export function drawSignature(page: PDFPage, strokes: Stroke[], box: { x: number; y: number; w: number; h: number }) {
-  if (strokes.length === 0) return;
-  for (const stroke of fitSignature(strokes, box))
-    page.drawSvgPath(strokePath(stroke), {
-      x: 0, y: page.getHeight(), borderColor: INK, borderWidth: 1.1, borderLineCap: LineCapStyle.Round,
-    });
+/** The signature, as large as fits and in the middle of its place. */
+export async function drawSignature(
+  pdf: PDFDocument, page: PDFPage, signature: string, box: { x: number; y: number; w: number; h: number },
+) {
+  if (!signature) return;
+  const image = await pdf.embedPng(signature);
+  const { width, height } = image.scaleToFit(box.w, box.h);
+  page.drawImage(image, {
+    x: box.x + (box.w - width) / 2, y: page.getHeight() - box.y - (box.h + height) / 2, width, height,
+  });
 }

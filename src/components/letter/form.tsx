@@ -8,7 +8,7 @@ import { letterErrors, type LetterFields } from "@/lib/letter";
 import { LetterError } from "./draw";
 import { buildLetter } from "./export";
 import { PageCanvas, usePdfPages, useWidth } from "./pdf";
-import { SignaturePad } from "./signature-pad";
+import { SignatureUpload } from "./signature-upload";
 
 type Props = { initial: LetterFields; initialRevision: number; readOnly: boolean };
 
@@ -146,30 +146,8 @@ export function LetterForm({ initial, initialRevision, readOnly }: Props) {
             <p className="soft" id="reason-hint">The letter continues your sentence with “अप्ठ्यारो बनाएको छ।”</p>
             <p className="error" id="reason-error" role="alert">{reasonError}</p>
           </div>
-          <div>
-            <div className="row sp">
-              <b>Signature</b>
-              {!readOnly && (
-                <Button type="button" disabled={fields.signature.length === 0} onClick={() => change({ signature: [] })}>
-                  Clear
-                </Button>
-              )}
-            </div>
-            <SignaturePad
-              strokes={fields.signature}
-              disabled={readOnly}
-              invalid={Boolean(errors.signature)}
-              describedBy="signature-error"
-              onChange={(next) => {
-                setFields((all) => {
-                  const signature = next(all.signature);
-                  return signature === all.signature ? all : { ...all, signature };
-                });
-                setMessage("");
-              }}
-            />
-            <p className="error" id="signature-error" role="alert">{errors.signature}</p>
-          </div>
+          <SignatureUpload value={fields.signature} disabled={readOnly} error={errors.signature}
+            onChange={(signature) => change({ signature })} />
           <Field label="Name" maxLength={80} autoComplete="name" value={fields.name} error={errors.name}
             onChange={(e) => change({ name: e.target.value })} />
         </fieldset>

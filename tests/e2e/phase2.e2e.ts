@@ -13,7 +13,7 @@ test("fill in, sign, save, reload, download, upload, submit", async ({ page }, i
 
   await page.goto("/student/letter");
   await page.getByRole("button", { name: "Download PDF" }).click();
-  await expect(page.getByText("Sign in the box.")).toBeVisible();
+  await expect(page.getByText("Upload your signature.")).toBeVisible();
   await expect(page.getByText("Enter your reason.")).toBeVisible();
 
   await page.getByLabel("Reason").fill("धेरै लामो कारण ".repeat(25));
@@ -24,7 +24,7 @@ test("fill in, sign, save, reload, download, upload, submit", async ({ page }, i
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Reason")).toHaveValue(REASON);
-  await expect(page.getByRole("img", { name: "Signature" }).locator("path")).toHaveCount(1);
+  await expect(page.getByRole("img", { name: "Your signature" })).toBeVisible();
   await expect(page.locator("canvas")).toBeVisible();
   await page.screenshot({ path: info.outputPath("letter.png"), fullPage: true });
 

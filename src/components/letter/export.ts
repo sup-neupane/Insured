@@ -33,7 +33,7 @@ export async function buildLetter(template: Uint8Array, fields: LetterFields) {
     });
 
   drawDots(page, LETTER.signature.x, LETTER.signature.dotsY);
-  drawSignature(page, fields.signature, LETTER.signature);
+  await drawSignature(pdf, page, fields.signature, LETTER.signature);
 
   if (name) {
     // A very long name gets smaller instead of running off the page.

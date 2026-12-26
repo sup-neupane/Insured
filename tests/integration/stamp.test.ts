@@ -72,12 +72,17 @@ const newest = async (kind: DocumentKind) => (await files(kind)).at(-1)!;
 const contents = (key: string) => Bun.file(path.join(dir, key)).bytes();
 
 const placement = { page: 0, x: 36, y: 50.5, w: 80 };
+const signature = { image: await Bun.file("assets/stamp.png").bytes(), placement: { page: 0, x: 150, y: 60, w: 50 } };
 const stamped = (sourceId: string, at = placement): Decision =>
   ({ type: "APPROVE", comment: "", file: null, stamp: { sourceId, placement: at } });
+/** Campus Chief's stamp comes with a signature. */
+const signedBy = (role: Role, decision: Decision, by: object | undefined = signature) =>
+  (role === "CAMPUS_CHIEF" && "stamp" in decision && decision.stamp
+    ? { ...decision, stamp: { ...decision.stamp, signature: by } } : decision) as Decision;
 const scan = async (): Promise<Decision> => ({ type: "APPROVE", comment: "", file: { name: "scan.pdf", bytes: await pdf() } });
 const act = async (role: Role, decision: Decision) => decide(user(role), (await current()).id, decision);
 const stampAs = async (role: "COLLEGE_ADMIN" | "CAMPUS_CHIEF") =>
-  act(role, stamped((await newest(role === "COLLEGE_ADMIN" ? "FSU_LETTER" : "CAMPUS_LETTER")).id));
+  act(role, signedBy(role, stamped((await newest(role === "COLLEGE_ADMIN" ? "FSU_LETTER" : "CAMPUS_LETTER")).id)));
 
 const snapshot = async () => JSON.stringify([
   await current(), await getDb().$count(documents), await getDb().$count(applicationEvents),
@@ -101,11 +106,14 @@ test("both offices stamp: new files, untouched originals, and a record of how", 
     const result = await newest(output);
     const saved = await contents(result.storageKey);
     // Exactly what the browser previewed with the same input.
-    expect(Buffer.from(saved)).toEqual(Buffer.from(await stampPdf(before, "application/pdf", image, placement)));
+    expect(Buffer.from(saved)).toEqual(Buffer.from(await stampPdf(before, "application/pdf", image, placement,
+      role === "CAMPUS_CHIEF" ? signature : undefined)));
     expect([result.sha256, result.sizeBytes, result.uploadedBy])
       .toEqual([createHash("sha256").update(saved).digest("hex"), saved.length, user(role).id]);
     const [event] = await getDb().select().from(applicationEvents).where(eq(applicationEvents.documentId, result.id));
     expect(event).toMatchObject({ type: "APPROVED", metadata: { method: "STAMP", placement } });
+    expect((event!.metadata as { signaturePlacement?: object }).signaturePlacement)
+      .toEqual(role === "CAMPUS_CHIEF" ? signature.placement : undefined);
     if (role === "COLLEGE_ADMIN") await act("ACADEMIC_WING", await scan());
   }
   expect(await where()).toBe("TU SUBMITTED 1");
@@ -139,6 +147,23 @@ test("refusals save nothing", async () => {
   await refused(() => act("ACADEMIC_WING", stamped(result.id)), "does not stamp on screen");
 });
 
+test("Campus Chief cannot stamp without a valid signature, and Campus Admin cannot sign", async () => {
+  const letter = await newest("FSU_LETTER");
+  const withSignature = { type: "APPROVE", comment: "", file: null, stamp: { sourceId: letter.id, placement, signature } } as Decision;
+  await refused(() => act("COLLEGE_ADMIN", withSignature), "does not sign on screen");
+  await stampAs("COLLEGE_ADMIN");
+  await act("ACADEMIC_WING", await scan());
+  const decision = stamped((await newest("CAMPUS_LETTER")).id);
+  await refused(() => act("CAMPUS_CHIEF", decision), "Upload your signature");
+  const broken = signature.image.slice(0, 60);
+  for (const image of [new Uint8Array(), new TextEncoder().encode("<svg/>"), broken])
+    await refused(() => act("CAMPUS_CHIEF", signedBy("CAMPUS_CHIEF", decision, { ...signature, image })), "signature image is not valid");
+  const outside = { ...signature, placement: { ...signature.placement, x: 5000 } };
+  await refused(() => act("CAMPUS_CHIEF", signedBy("CAMPUS_CHIEF", decision, outside)), "The signature must be completely on the page");
+  await stampAs("CAMPUS_CHIEF");
+  expect(await where()).toBe("TU SUBMITTED 1");
+});
+
 test("a letter replaced after a revision cannot be stamped by its old id", async () => {
   const old = await newest("FSU_LETTER");
   await act("COLLEGE_ADMIN", { type: "RETURN", to: "STUDENT", comment: "Fix" });
@@ -167,7 +192,7 @@ test("a double or simultaneous confirm saves once and leaves no file behind", as
     const source = await newest(role === "COLLEGE_ADMIN" ? "FSU_LETTER" : "CAMPUS_LETTER");
     const stored = (await readdir(dir)).length;
     const results = await Promise.allSettled(
-      [stamped(source.id), stamped(source.id, { ...placement, x: 0 }), await scan()].map((d) => decide(user(role), id, d)));
+      [stamped(source.id), stamped(source.id, { ...placement, x: 0 }), await scan()].map((d) => decide(user(role), id, signedBy(role, d))));
     expect(results.filter((r) => r.status === "fulfilled").length).toBe(1);
     expect((await readdir(dir)).length).toBe(stored + 1);
     await refused(() => decide(user(role), id, stamped(source.id)), "no longer waiting");

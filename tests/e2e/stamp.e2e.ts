@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { PDFDocument } from "pdf-lib";
-import { approve, login, openQueue, openStamp } from "./helpers";
+import { approve, login, openQueue, openStamp, sign } from "./helpers";
 
 // Needs a student with no application, and one account per campus office at the same campus:
 // E2E_ROLL, E2E_ADMIN, E2E_WING, E2E_CHIEF, all with E2E_PASSWORD (already changed).
@@ -178,6 +178,8 @@ test("place, drag, resize, nudge, reset, preview, go back, cancel, confirm", asy
     expect(await mobile.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
     await mobile.screenshot({ path: info.outputPath(`chief-${width}.png`), fullPage: true });
   }
+  await sign(mobile, "Your signature");
+  await expect(button(mobile, "Signature")).toBeVisible();
   await button(mobile, "Confirm and send").click();
   await expect(mobile.getByText("Approved. The student is notified.")).toBeVisible();
   await student.goto("/student");

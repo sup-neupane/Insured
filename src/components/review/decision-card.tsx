@@ -9,6 +9,7 @@ import { FilePreview } from "@/components/file-preview";
 import { DOCUMENT_LABELS, type DocumentKind, type Stage } from "@/lib/domain";
 import type { StampPlacement } from "@/lib/letter";
 import { initialValues, type OfficeForm } from "@/lib/office-forms";
+import type { Signature } from "@/lib/pdf/stamp";
 import { MAX_COMMENT, REVIEWS } from "@/lib/review";
 import { RETURN_TARGETS, type ReturnTarget } from "@/lib/workflow/state-machine";
 import type { StampSource } from "./stamp-placer";
@@ -34,7 +35,7 @@ type Step =
   | { type: "REJECT" }
   | { type: "RETURN"; to: ReturnTarget };
 
-type Sent = Exclude<Step, { type: "CHOOSE" | "STAMP" | "FILL" }> | { type: "APPROVE"; placement: StampPlacement };
+type Sent = Exclude<Step, { type: "CHOOSE" | "STAMP" | "FILL" }> | { type: "APPROVE"; placement: StampPlacement; signature?: Signature };
 
 const RETURN_LABELS: Record<ReturnTarget, string> = {
   STUDENT: "Request revision",
@@ -90,6 +91,10 @@ export function DecisionCard({ submissionId, stage, student, source, idCard, for
     if ("placement" in decision) {
       body.set("placement", JSON.stringify(decision.placement));
       body.set("sourceId", source!.id);
+      if (decision.signature) {
+        body.set("signature", new File([decision.signature.image as BlobPart], "signature.png", { type: "image/png" }));
+        body.set("signaturePlacement", JSON.stringify(decision.signature.placement));
+      }
     }
     try {
       const response = await fetch(`/api/submissions/${submissionId}/decision`, { method: "POST", body });
@@ -127,7 +132,7 @@ export function DecisionCard({ submissionId, stage, student, source, idCard, for
     return (
       <Card className="stack">
         <div>
-          <h3 style={{ marginBottom: 6 }}>Next: {stamp ? "stamp" : form ? "prepare" : "upload"} the {inline(stamp ? input : output)}</h3>
+          <h3 style={{ marginBottom: 6 }}>Next: {stamp ? (stamp.signature ? "sign and stamp" : "stamp") : form ? "prepare" : "upload"} the {inline(stamp ? input : output)}</h3>
           <p className="soft">{task}</p>
         </div>
         <div className="row">
@@ -173,7 +178,8 @@ export function DecisionCard({ submissionId, stage, student, source, idCard, for
           source={source!}
           corner={stamp!.corner}
           busy={busy}
-          onConfirm={(placement) => void send({ type: "APPROVE", placement })}
+          signs={stamp!.signature}
+          onConfirm={(placement, signature) => void send({ type: "APPROVE", placement, signature })}
           onCancel={() => go({ type: "CHOOSE" })}
         >
           {commentField(false)}

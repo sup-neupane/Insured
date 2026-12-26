@@ -50,35 +50,3 @@ export function wrap(text: string, max: number, measure: (text: string) => numbe
   return lines;
 }
 
-export type Point = [x: number, y: number];
-export type Stroke = Point[];
-
-/** The size of the area the student signs in. Strokes use its units. */
-export const PAD = { width: 600, height: 240 };
-
-/** A smooth SVG path through the points of one stroke. A tap becomes a dot. */
-export function strokePath(points: Stroke): string {
-  const [first, ...rest] = points;
-  if (!first) return "";
-  const n = (value: number) => Math.round(value * 100) / 100;
-  if (rest.length === 0) return `M ${n(first[0])} ${n(first[1])} L ${n(first[0] + 0.1)} ${n(first[1])}`;
-  let path = `M ${n(first[0])} ${n(first[1])}`;
-  rest.forEach(([x, y], i) => {
-    const next = rest[i + 1];
-    path += next ? ` Q ${n(x)} ${n(y)} ${n((x + next[0]) / 2)} ${n((y + next[1]) / 2)}` : ` L ${n(x)} ${n(y)}`;
-  });
-  return path;
-}
-
-/** Moves and scales a signature into its place on the letter, keeping its proportions. */
-export function fitSignature(strokes: Stroke[], box: { x: number; y: number; w: number; h: number }): Stroke[] {
-  const xs = strokes.flatMap((stroke) => stroke.map(([x]) => x));
-  const ys = strokes.flatMap((stroke) => stroke.map(([, y]) => y));
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  const [width, height] = [Math.max(...xs) - left, Math.max(...ys) - top];
-  // The cap keeps a tiny mark tiny.
-  const scale = Math.min(box.w / Math.max(width, 1), box.h / Math.max(height, 1), 0.4);
-  const dx = box.x + (box.w - width * scale) / 2;
-  const dy = box.y + (box.h - height * scale) / 2;
-  return strokes.map((stroke) => stroke.map(([x, y]): Point => [dx + (x - left) * scale, dy + (y - top) * scale]));
-}

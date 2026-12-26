@@ -27,7 +27,7 @@ export type ReviewConfig = {
   /** What the office does before approving. */
   task: string;
   /** Set for offices that may stamp `input` on screen: where the stamp appears first. */
-  stamp?: { corner: StampCorner };
+  stamp?: { corner: StampCorner; /** Whether the officer also uploads a signature. */ signature?: boolean };
   /** Set for offices that may fill in `output` on screen. See `officeForm` for who gets it. */
   form?: OfficeForm;
   /** Whether the office also checks the student's ID card. */
@@ -65,8 +65,8 @@ export const REVIEWS: Record<Stage, ReviewConfig> = {
     emptyText: "Campus letters show up here after Academic Wing prepares them.",
     input: "CAMPUS_LETTER",
     output: "SIGNED_CAMPUS_LETTER",
-    task: "Approve to place the stamp on the campus letter here. You can also sign a printed copy and upload the scan.",
-    stamp: { corner: "bottom-right" },
+    task: "Approve to place your signature and the stamp on the campus letter here. You can also sign a printed copy and upload the scan.",
+    stamp: { corner: "bottom-right", signature: true },
     showsIdCard: true,
     approveLabel: "Approve and send letter and ID card to TU",
     approvedMessage: "Campus Chief approved your campus letter. It is now with TU, with your ID card.",

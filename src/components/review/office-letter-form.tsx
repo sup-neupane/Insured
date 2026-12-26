@@ -6,7 +6,7 @@ import { Field } from "@/components/field";
 import { LetterError } from "@/components/letter/draw";
 import { buildOfficeLetter } from "@/components/letter/office-export";
 import { PageCanvas, usePdfPages, useWidth } from "@/components/letter/pdf";
-import { SignaturePad } from "@/components/letter/signature-pad";
+import { SignatureUpload } from "@/components/letter/signature-upload";
 import { OFFICE_FORM, officeErrors, type OfficeField, type OfficeForm, type OfficeValues } from "@/lib/office-forms";
 
 const PREVIEW_DELAY = 200;
@@ -98,23 +98,8 @@ export function OfficeLetterForm({ form, title, values, onChange, onDone, onCanc
             />
           ))}
           {signature && (
-            <div>
-              <div className="row sp">
-                <b>{signature}</b>
-                <Button type="button" disabled={values.signature.length === 0}
-                  onClick={() => onChange((all) => ({ ...all, signature: [] }))}>
-                  Clear
-                </Button>
-              </div>
-              <SignaturePad
-                strokes={values.signature} disabled={false} invalid={Boolean(errors.signature)} describedBy="office-signature-error"
-                onChange={(next) => onChange((all) => {
-                  const strokes = next(all.signature);
-                  return strokes === all.signature ? all : { ...all, signature: strokes };
-                })}
-              />
-              <p className="error" id="office-signature-error" role="alert">{errors.signature}</p>
-            </div>
+            <SignatureUpload label={signature} value={values.signature} error={errors.signature}
+              onChange={(next) => onChange((all) => ({ ...all, signature: next }))} />
           )}
           {form === "TU" && <p className="soft">The stamp of the directorate is already on the letter.</p>}
         </div>

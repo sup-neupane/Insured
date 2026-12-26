@@ -144,10 +144,17 @@ describe("the whole route", () => {
   });
 });
 
+test("a draft from before signatures were uploaded opens without its drawing", async () => {
+  const other = await newStudent();
+  const old = { ...EMPTY_LETTER, reason: "नमस्ते", signature: [[[1, 2], [3, 4]]] as unknown as string };
+  await saveDraft(other.id, old, 0);
+  expect((await getDraft(other.id)).fields).toEqual({ ...old, signature: "" });
+});
+
 describe("rejection", () => {
   test("Campus Admin: the student corrects the saved draft and submits a new attempt", async () => {
     const other = await newStudent();
-    await saveDraft(other.id, { ...EMPTY_LETTER, reason: "नमस्ते", signature: [[[1, 2], [3, 4]]] }, 0);
+    await saveDraft(other.id, { ...EMPTY_LETTER, reason: "नमस्ते", signature: "data:image/png;base64,AAAA" }, 0);
     applicationId = await submitLetter(other);
     const before = await files();
     await reject("COLLEGE_ADMIN");
@@ -157,7 +164,7 @@ describe("rejection", () => {
 
     expect(await canEdit(other.id)).toBe(true);
     const draft = await getDraft(other.id);
-    expect(draft.fields).toEqual({ ...EMPTY_LETTER, reason: "नमस्ते", signature: [[[1, 2], [3, 4]]] });
+    expect(draft.fields).toEqual({ ...EMPTY_LETTER, reason: "नमस्ते", signature: "data:image/png;base64,AAAA" });
     await saveDraft(other.id, draft.fields!, draft.revision);
     await submitLetter(other);
     expect(await where()).toBe("COLLEGE_ADMIN SUBMITTED 2");

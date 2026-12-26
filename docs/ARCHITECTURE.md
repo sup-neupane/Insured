@@ -181,6 +181,8 @@ New papers would need a new stamp.
   height follows the image.
 - `src/lib/pdf/stamp.ts` runs in the browser for the preview and on the server for the saved file.
   The same input gives the same bytes. Photos first become a page that fits A4, turned upright.
+- Campus Chief also uploads a signature and places it. The server checks the PNG and draws it under the
+  stamp. Only the finished letter keeps it.
 - The browser sends the position and the id of the document it showed. The server stamps the
   current document, answers 409 if the id is another one, and never accepts stamped bytes.
 - The stamped PDF is a new document. The original is not changed. A stamp is a picture, not a
@@ -250,7 +252,7 @@ an application is with a hospital, but not which one or what it decided.
   pages are layers of one sheet, so the body moves down when the reason needs 2 or 3 lines. To
   change the text, edit `scripts/build-letter-template.ts` and run `bun run letter:template`.
 - pdf-lib cannot shape Devanagari, so the browser draws each filled-in line to a 576 dpi PNG. The
-  signature is stored as strokes and drawn as vector lines.
+  signature is an uploaded picture. The browser removes the paper, crops it and keeps a small PNG in the draft.
 - `letter_drafts.boxes` holds text from the old drag-and-drop editor. Nothing reads it.
   
 ## UI

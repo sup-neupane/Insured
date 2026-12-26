@@ -76,7 +76,7 @@ async function tu(pdf: PDFDocument, page: PDFPage, text: Values, { signature }: 
 
   const y = Math.max(L.signY, end + pitch * 2 + 70);
   drawDots(page, L.signX, y, L.signX + L.signW);
-  drawSignature(page, signature, { x: L.signX, y: y - 40, w: L.signW, h: 44 });
+  await drawSignature(pdf, page, signature, { x: L.signX, y: y - 40, w: L.signW, h: 44 });
   await fit(pdf, page, { text: text.signer!, x: L.signX, y: y + 15, w: 165, size });
   await fit(pdf, page, { text: text.signerTitle!, x: L.signX, y: y + 33, w: 165, size });
   if (stamp) {
@@ -115,7 +115,7 @@ async function opd(pdf: PDFDocument, [front, back]: [PDFPage, PDFPage], text: Va
     });
   }
   await fit(pdf, back, { text: text.doctor!, x: B.nameX, y: B.signY, w: B.nameW, size: 11 });
-  drawSignature(back, signature, B.signature);
+  await drawSignature(pdf, back, signature, B.signature);
 }
 
 /** The finished letter. Blanks that are not filled in yet look like the printed form. */

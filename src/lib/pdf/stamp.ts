@@ -3,6 +3,7 @@ import {
   popGraphicsState, pushGraphicsState, type PDFPage,
 } from "pdf-lib";
 import type { StampPlacement } from "@/lib/letter";
+import { CAMPUS_LETTER } from "@/lib/office-layout";
 import { toPdfPlacement, type PageBox } from "./coords";
 
 /**
@@ -33,6 +34,13 @@ export function fitStamp({ page, ...at }: StampPlacement, sheet: Size, ratio: nu
   return { page, x: clamp(at.x, sheet.width - w), y: clamp(at.y, sheet.height - w * ratio), w };
 }
 
+/** On the line that the campus letter has for it. */
+export function defaultSignature(sheet: Size, ratio: number): StampPlacement {
+  const { signX, signY, signW } = CAMPUS_LETTER;
+  const w = Math.min(signW - 20, 44 / ratio);
+  return fitStamp({ page: 0, x: signX + (signW - w) / 2, y: signY + 4 - w * ratio, w }, sheet, ratio);
+}
+
 export function defaultStamp(corner: StampCorner, sheet: Size, ratio: number): StampPlacement {
   const at = corner === "top-left"
     ? { x: MARGIN, y: MARGIN }
@@ -57,23 +65,32 @@ export async function toPdf(source: Uint8Array, mimeType: string): Promise<Uint8
   return mimeType === "application/pdf" ? source : (await open(source, mimeType)).save();
 }
 
+/** An uploaded signature: a PNG and where it goes. */
+export type Signature = { image: Uint8Array; placement: StampPlacement };
+
 export async function stampPdf(
-  source: Uint8Array, mimeType: string, stamp: Uint8Array, placement: StampPlacement,
+  source: Uint8Array, mimeType: string, stamp: Uint8Array, placement: StampPlacement, signature?: Signature,
 ): Promise<Uint8Array> {
   const pdf = await open(source, mimeType);
-  if (placement.page >= pdf.getPageCount()) throw new StampError("The stamp is on a page that does not exist.");
+  // The signature first, so that the stamp lies over it as on paper.
+  if (signature) await place(pdf, signature.image, signature.placement, "signature");
+  await place(pdf, stamp, placement, "stamp");
+  return pdf.save();
+}
+
+async function place(pdf: PDFDocument, png: Uint8Array, placement: StampPlacement, what: "stamp" | "signature") {
+  if (placement.page >= pdf.getPageCount()) throw new StampError(`The ${what} is on a page that does not exist.`);
   const page = pdf.getPage(placement.page);
-  const image = await pdf.embedPng(new Uint8Array(stamp));
+  const image = await pdf.embedPng(new Uint8Array(png));
   const rect = { x: placement.x, y: placement.y, w: placement.w, h: placement.w * (image.height / image.width) };
 
   const { crop, rotation, unit, width, height } = display(page);
   if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > width + TOLERANCE || rect.y + rect.h > height + TOLERANCE)
-    throw new StampError("The stamp must be completely on the page.");
+    throw new StampError(`The ${what} must be completely on the page.`);
 
   const own = { x: rect.x / unit, y: rect.y / unit, w: rect.w / unit, h: rect.h / unit };
   const { rotate, ...at } = toPdfPlacement(own, crop, rotation);
   page.drawImage(image, { ...at, rotate: degrees(rotate) });
-  return pdf.save();
 }
 
 async function open(source: Uint8Array, mimeType: string): Promise<PDFDocument> {

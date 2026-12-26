@@ -1,20 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { approveWithStamp, login, openQueue, submitLetter } from "./helpers";
+import { approveWithStamp, login, openQueue, sign, submitLetter } from "./helpers";
 
 // Needs a student with no application at Pulchowk Campus, one account per office, and a hospital
 // whose name starts with "T.U. Teaching Hospital": E2E_ROLL, E2E_ADMIN, E2E_WING, E2E_CHIEF,
 // E2E_TU, E2E_HOSPITAL, E2E_HOSPITAL_NAME, all with E2E_PASSWORD (already changed).
-
-async function sign(page: Page) {
-  const pad = page.getByRole("img", { name: "Signature" });
-  await pad.scrollIntoViewIfNeeded();
-  const box = (await pad.boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.6);
-  await page.mouse.down();
-  for (let i = 1; i <= 20; i++)
-    await page.mouse.move(box.x + box.width * (0.2 + i * 0.03), box.y + box.height * (0.5 + 0.3 * Math.sin(i)));
-  await page.mouse.up();
-}
 
 /** Opens the form, fills it in and approves with it. */
 async function fillIn(page: Page, paper: string, fields: Record<string, string>, choices: Record<string, string>, shot: string) {
@@ -27,7 +16,7 @@ async function fillIn(page: Page, paper: string, fields: Record<string, string>,
 
   for (const [label, value] of Object.entries(fields)) await page.getByLabel(label, { exact: true }).fill(value);
   for (const [label, value] of Object.entries(choices)) await page.getByLabel(label, { exact: true }).selectOption({ label: value });
-  if (paper !== "campus letter") await sign(page);
+  if (paper !== "campus letter") await sign(page, paper === "TU letter" ? "Director's signature" : "Doctor's signature");
   await page.waitForTimeout(1500); // the preview follows with a delay
   await page.screenshot({ path: `${shot}-form.png`, fullPage: true });
   await page.getByRole("button", { name: "Continue" }).click();

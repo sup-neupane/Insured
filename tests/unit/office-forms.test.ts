@@ -45,7 +45,7 @@ const complete = (form: OfficeForm) => {
   const values = initialValues(form, student, ["CBC"]);
   for (const { name, type, options, optional } of OFFICE_FORM[form].fields)
     if (!optional) values.text[name] ||= type === "date" ? "2083/9/11" : options?.[0]![0] ?? "क";
-  return { ...values, signature: [[[1, 1]]] as [number, number][][] };
+  return { ...values, signature: "data:image/png;base64,AAAA" };
 };
 
 test.each([...OFFICE_FORMS])("%s: a complete form has no errors, and each required field is needed", (form) => {
@@ -53,7 +53,7 @@ test.each([...OFFICE_FORMS])("%s: a complete form has no errors, and each requir
   expect(officeErrors(form, values)).toEqual({});
   for (const { name, optional } of OFFICE_FORM[form].fields)
     expect(Object.keys(officeErrors(form, { ...values, text: { ...values.text, [name]: " " } }))).toEqual(optional ? [] : [name]);
-  expect("signature" in officeErrors(form, { ...values, signature: [] })).toBe(form !== "CAMPUS");
+  expect("signature" in officeErrors(form, { ...values, signature: "" })).toBe(form !== "CAMPUS");
 });
 
 test("the letters say what was filled in, and leave dots for what was not", () => {

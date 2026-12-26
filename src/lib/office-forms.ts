@@ -1,6 +1,5 @@
 import type { Stage } from "./domain";
 import { isDate, letterDate, toNepaliDigits } from "./letter";
-import type { Stroke } from "./letter-layout";
 import { REVIEWS } from "./review";
 
 /** The letters that offices fill in on screen instead of printing, signing and scanning them. */
@@ -18,7 +17,7 @@ export type OfficeField = {
   placeholder?: string;
   hint?: string;
 };
-export type OfficeValues = { text: Record<string, string>; signature: Stroke[] };
+export type OfficeValues = { text: Record<string, string>; signature: string };
 
 type FormConfig = { fileName: string; fields: readonly OfficeField[]; signature?: string };
 
@@ -118,7 +117,7 @@ export function initialValues(
   };
   const text = Object.fromEntries(OFFICE_FORM[form].fields.map(({ name }) => [name, ""]));
   const shared = { name: student.fullName, ...("roll" in text && { roll: number ? `${batch}/${program}/${number}` : roll }) };
-  return { text: { ...text, ...shared, ...known[form] }, signature: [] };
+  return { text: { ...text, ...shared, ...known[form] }, signature: "" };
 }
 
 /** A date such as 2083/9/11 as printed, or null. */
@@ -139,7 +138,7 @@ export function officeErrors(form: OfficeForm, { text, signature }: OfficeValues
     } else if (type === "date" && !printedDate(value))
       errors[name] = "Enter the date in Bikram Sambat, for example 2083/9/11.";
   }
-  if (OFFICE_FORM[form].signature && signature.length === 0) errors.signature = "Sign in the box.";
+  if (OFFICE_FORM[form].signature && !signature) errors.signature = "Upload the signature.";
   return errors;
 }
 

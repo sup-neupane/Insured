@@ -53,7 +53,10 @@ async function lockEditable(tx: Tx, studentId: string) {
 
 export async function getDraft(studentId: string) {
   const [draft] = await getDb().select().from(letterDrafts).where(eq(letterDrafts.studentId, studentId));
-  return { fields: draft?.fields ?? null, revision: draft?.revision ?? 0 };
+  const fields = draft?.fields ?? null;
+  // Drafts from before signatures were uploaded hold a drawing, which is no longer used.
+  if (fields && typeof fields.signature !== "string") fields.signature = "";
+  return { fields, revision: draft?.revision ?? 0 };
 }
 
 export function saveDraft(studentId: string, fields: LetterFields, revision: number) {
