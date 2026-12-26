@@ -11,7 +11,7 @@ import { getDb } from "@/server/db";
 import { applications, documents, hospitals, sessions, stageSubmissions } from "@/server/db/schema";
 import { submitRequest } from "@/server/request/service";
 import { decide } from "@/server/review/service";
-import { getUploads, saveUpload, submitApplication, submitToTu } from "@/server/student/service";
+import { getUploads, saveUpload, submitApplication } from "@/server/student/service";
 import { createUserForEachRole, setUpTestDatabase } from "./test-database";
 
 // Every role against every API route and every kind of document, on the production build.
@@ -52,7 +52,6 @@ async function complete() {
   await approve("COLLEGE_ADMIN");
   await approve("ACADEMIC_WING");
   await approve("CAMPUS_CHIEF");
-  await submitToTu(student);
   await approve("TU_ADMIN");
   const [hospital] = await getDb().select().from(hospitals);
   await submitRequest(student, {
@@ -107,9 +106,9 @@ describe("documents", () => {
   const readable: Record<Role, DocumentKind[]> = {
     STUDENT: DOCUMENT_KINDS.filter((kind) => kind !== "CAMPUS_LETTER"),
     COLLEGE_ADMIN: ["FSU_LETTER", "STUDENT_ID", "STAMPED_FSU_LETTER"],
-    ACADEMIC_WING: ["STAMPED_FSU_LETTER", "CAMPUS_LETTER"],
-    CAMPUS_CHIEF: ["CAMPUS_LETTER", "SIGNED_CAMPUS_LETTER"],
-    TU_ADMIN: ["SIGNED_CAMPUS_LETTER", "TU_LETTER"],
+    ACADEMIC_WING: ["STAMPED_FSU_LETTER", "STUDENT_ID", "CAMPUS_LETTER"],
+    CAMPUS_CHIEF: ["CAMPUS_LETTER", "STUDENT_ID", "SIGNED_CAMPUS_LETTER"],
+    TU_ADMIN: ["SIGNED_CAMPUS_LETTER", "STUDENT_ID", "TU_LETTER"],
     HOSPITAL: ["TU_LETTER", "DOCTOR_SLIP", "APPROVAL_SLIP"],
   };
 
@@ -134,6 +133,7 @@ describe("routes", () => {
     { method: "GET", url: "/api/notifications/unread", allowed: ROLES },
     { method: "GET", url: `/api/documents/${id}`, allowed: ROLES },
     { method: "GET", url: "/api/letter-template", allowed: ["STUDENT"] },
+    { method: "GET", url: "/api/stamp", allowed: ["COLLEGE_ADMIN", "CAMPUS_CHIEF"] },
     { method: "GET", url: `/api/uploads/${id}`, allowed: ["STUDENT"] },
     { method: "PUT", url: "/api/draft", allowed: ["STUDENT"] },
     { method: "POST", url: "/api/uploads", allowed: ["STUDENT"] },
@@ -157,6 +157,14 @@ describe("routes", () => {
           expect((await call(url, { method, role: "STUDENT", from })).status).toBe(403);
       });
   }
+});
+
+test("the production build serves the stamp, and only through its route", async () => {
+  const response = await call("/api/stamp", { role: "CAMPUS_CHIEF" });
+  expect([response.status, response.headers.get("content-type")]).toEqual([200, "image/png"]);
+  expect(response.headers.get("cache-control")).toBe("private, no-store");
+  expect(await response.bytes()).toEqual(await Bun.file("assets/stamp.png").bytes());
+  for (const url of ["/stamp.png", "/assets/stamp.png"]) expect((await call(url)).status).toBe(404);
 });
 
 test("every response carries the security headers", async () => {

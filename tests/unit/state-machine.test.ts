@@ -60,11 +60,12 @@ const ALLOWED: Record<string, string> = {
   "ACADEMIC_WING REVISION_REQUIRED ACADEMIC_WING returnToStudent": "COLLEGE_ADMIN REVISION_REQUIRED",
 
   "CAMPUS_CHIEF REJECTED STUDENT submit": "CAMPUS_CHIEF SUBMITTED",
-  "CAMPUS_CHIEF SUBMITTED CAMPUS_CHIEF approve": "TU DRAFT",
+  "CAMPUS_CHIEF SUBMITTED CAMPUS_CHIEF approve": "TU SUBMITTED",
   "CAMPUS_CHIEF SUBMITTED CAMPUS_CHIEF reject": "CAMPUS_CHIEF REJECTED",
   "CAMPUS_CHIEF SUBMITTED CAMPUS_CHIEF returnToStudent": "COLLEGE_ADMIN REVISION_REQUIRED",
   "CAMPUS_CHIEF SUBMITTED CAMPUS_CHIEF returnToWing": "ACADEMIC_WING REVISION_REQUIRED",
 
+  // Only applications that reached TU before forwarding became automatic.
   "TU DRAFT STUDENT submit": "TU SUBMITTED",
   "TU REJECTED STUDENT submit": "TU SUBMITTED",
   "TU REVISION_REQUIRED STUDENT submit": "TU SUBMITTED",
@@ -148,7 +149,7 @@ const toChief: [Role, Action][] = [
   ["COLLEGE_ADMIN", approve],
   ["ACADEMIC_WING", approve],
 ];
-const toTu: [Role, Action][] = [...toChief, ["CAMPUS_CHIEF", approve], ["STUDENT", submit]];
+const toTu: [Role, Action][] = [...toChief, ["CAMPUS_CHIEF", approve]];
 const toHospital: [Role, Action][] = [...toTu, ["TU_ADMIN", approve], ["STUDENT", submit]];
 
 describe("whole journeys", () => {
@@ -203,10 +204,17 @@ describe("whole journeys", () => {
       ["TU_ADMIN", returnToWing],
       ["ACADEMIC_WING", approve],
       ["CAMPUS_CHIEF", approve],
-      ["STUDENT", submit],
     ]);
     expect(summary(redone.state).stages).toEqual([
       "APPROVED 1", "APPROVED 2", "APPROVED 2", "SUBMITTED 2", "LOCKED 0",
+    ]);
+  });
+
+  test("the student replies to a TU revision, although TU opened as submitted", () => {
+    expect(summary(play(toTu).state).stages[3]).toBe("SUBMITTED 1");
+    const { state } = play([...toTu, ["TU_ADMIN", returnToStudent], ["STUDENT", submit], ["TU_ADMIN", approve]]);
+    expect(summary(state).stages).toEqual([
+      "APPROVED 1", "APPROVED 1", "APPROVED 1", "APPROVED 2", "DRAFT 1",
     ]);
   });
 

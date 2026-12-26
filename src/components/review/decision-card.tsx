@@ -1,20 +1,31 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/button";
 import { Card } from "@/components/card";
 import { FilePreview } from "@/components/file-preview";
 import { DOCUMENT_LABELS, type DocumentKind, type Stage } from "@/lib/domain";
+import type { StampPlacement } from "@/lib/letter";
 import { MAX_COMMENT, REVIEWS } from "@/lib/review";
 import { RETURN_TARGETS, type ReturnTarget } from "@/lib/workflow/state-machine";
+import type { StampSource } from "./stamp-placer";
 import { StudentDetails, type StudentSummary } from "./student-details";
+
+// Loaded when an officer opens it, because it brings the PDF writer along.
+const StampPlacer = dynamic(() => import("./stamp-placer").then((module) => module.StampPlacer), {
+  loading: () => <p className="soft" role="status">Loading the letter and the stamp</p>,
+});
 
 type Step =
   | { type: "CHOOSE" }
+  | { type: "STAMP" }
   | { type: "APPROVE"; file: File; url: string }
   | { type: "REJECT" }
   | { type: "RETURN"; to: ReturnTarget };
+
+type Sent = Exclude<Step, { type: "CHOOSE" | "STAMP" }> | { type: "APPROVE"; placement: StampPlacement };
 
 const RETURN_LABELS: Record<ReturnTarget, string> = {
   STUDENT: "Request revision",
@@ -24,11 +35,18 @@ const RETURN_LABELS: Record<ReturnTarget, string> = {
 const inline = (kind: DocumentKind) => DOCUMENT_LABELS[kind].replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
 const NOTICE = { APPROVE: "approved", REJECT: "rejected", RETURN: "returned" };
 
-type Props = { submissionId: string; stage: Stage; student: StudentSummary; download: { id: string; name: string } | null };
+type Props = {
+  submissionId: string;
+  stage: Stage;
+  student: StudentSummary;
+  /** The document the office works from. */
+  source: StampSource | null;
+  idCard: { id: string; name: string } | null;
+};
 
 /** Approve, reject or return. Give it a `key` of the submission so each one starts fresh. */
-export function DecisionCard({ submissionId, stage, student, download }: Props) {
-  const { input, output, task, approveLabel } = REVIEWS[stage];
+export function DecisionCard({ submissionId, stage, student, source, idCard }: Props) {
+  const { input, output, task, approveLabel, stamp } = REVIEWS[stage];
   const router = useRouter();
   const pathname = usePathname();
   const [step, setStep] = useState<Step>({ type: "CHOOSE" });
@@ -46,14 +64,18 @@ export function DecisionCard({ submissionId, stage, student, download }: Props) 
     setStep(next);
   }
 
-  async function send(decision: Exclude<Step, { type: "CHOOSE" }>) {
+  async function send(decision: Sent) {
     setBusy(true);
     setError("");
     const body = new FormData();
     body.set("type", decision.type);
     body.set("comment", comment);
     if (decision.type === "RETURN") body.set("to", decision.to);
-    if (decision.type === "APPROVE") body.set("file", decision.file);
+    if ("file" in decision) body.set("file", decision.file);
+    if ("placement" in decision) {
+      body.set("placement", JSON.stringify(decision.placement));
+      body.set("sourceId", source!.id);
+    }
     try {
       const response = await fetch(`/api/submissions/${submissionId}/decision`, { method: "POST", body });
       if (response.ok) {
@@ -69,18 +91,40 @@ export function DecisionCard({ submissionId, stage, student, download }: Props) 
   }
 
   const alert = error && <p className="error" role="alert">{error}</p>;
+  const commentField = (required: boolean) => (
+    <>
+      <label>
+        {required ? "Comment" : "Comment (optional)"}
+        <textarea
+          rows={3}
+          maxLength={MAX_COMMENT}
+          required={required}
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+        />
+      </label>
+      <p className="soft">The student can read this comment.</p>
+      {alert}
+    </>
+  );
 
   if (step.type === "CHOOSE") {
     return (
       <Card className="stack">
         <div>
-          <h3 style={{ marginBottom: 6 }}>Next: upload the {inline(output)}</h3>
+          <h3 style={{ marginBottom: 6 }}>Next: {stamp ? "stamp" : "upload"} the {inline(stamp ? input : output)}</h3>
           <p className="soft">{task}</p>
         </div>
         <div className="row">
-          {download && (
-            <a className="btn" href={`/api/documents/${download.id}?download=1`} download={download.name}>
+          {stamp && <Button primary disabled={!source} onClick={() => go({ type: "STAMP" })}>Approve</Button>}
+          {source && (
+            <a className="btn" href={`/api/documents/${source.id}?download=1`} download={source.name}>
               Download {inline(input)}
+            </a>
+          )}
+          {idCard && (
+            <a className="btn" href={`/api/documents/${idCard.id}?download=1`} download={idCard.name}>
+              Download {inline("STUDENT_ID")}
             </a>
           )}
         </div>
@@ -102,6 +146,22 @@ export function DecisionCard({ submissionId, stage, student, download }: Props) 
           ))}
           <Button onClick={() => go({ type: "REJECT" })}>Reject</Button>
         </div>
+      </Card>
+    );
+  }
+
+  if (step.type === "STAMP") {
+    return (
+      <Card>
+        <StampPlacer
+          source={source!}
+          corner={stamp!.corner}
+          busy={busy}
+          onConfirm={(placement) => void send({ type: "APPROVE", placement })}
+          onCancel={() => go({ type: "CHOOSE" })}
+        >
+          {commentField(false)}
+        </StampPlacer>
       </Card>
     );
   }
@@ -133,18 +193,7 @@ export function DecisionCard({ submissionId, stage, student, download }: Props) 
         ) : (
           <StudentDetails student={student} />
         )}
-        <label>
-          {approving ? "Comment (optional)" : "Comment"}
-          <textarea
-            rows={3}
-            maxLength={MAX_COMMENT}
-            required={!approving}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
-        </label>
-        <p className="soft">The student can read this comment.</p>
-        {alert}
+        {commentField(!approving)}
         <div className="row">
           <Button primary disabled={busy || (!approving && !comment.trim())}>
             {approving ? approveLabel : step.type === "REJECT" ? "Reject" : RETURN_LABELS[step.to]}

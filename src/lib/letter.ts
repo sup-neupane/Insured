@@ -21,3 +21,12 @@ export const textBoxSchema = z.object({
 });
 export const boxesSchema = z.array(textBoxSchema).max(100);
 export type TextBox = z.infer<typeof textBoxSchema>;
+
+/** Same units and origin as a text box. The height follows the stamp image. A PDF page has at most 14400 points. */
+export const stampPlacementSchema = z.object({
+  page: z.number().int().min(0).max(MAX_PAGES - 1),
+  x: z.number().min(0).max(14_400),
+  y: z.number().min(0).max(14_400),
+  w: z.number().min(1).max(14_400),
+});
+export type StampPlacement = z.infer<typeof stampPlacementSchema>;

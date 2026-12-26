@@ -19,6 +19,7 @@ describe("next action", () => {
     ["ACADEMIC_WING", "REVISION_REQUIRED", "Wait for Academic Wing"],
     ["CAMPUS_CHIEF", "REJECTED", "Reply to Campus Chief"],
     ["TU", "DRAFT", "Submit your signed campus letter"],
+    ["TU", "SUBMITTED", "Wait for TU"],
     ["TU", "REVISION_REQUIRED", "Reply to TU"],
     ["HOSPITAL", "DRAFT", "Request your medical tests"],
     ["HOSPITAL", "REJECTED", "Correct your medical tests"],

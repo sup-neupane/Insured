@@ -1,8 +1,8 @@
 # Architecture
 
 Insured digitizes the student medical insurance paperwork at Pulchowk Campus (TU). It moves
-documents between offices; it does not provide insurance. Offices print, stamp and sign
-offline, then upload the scanned copy.
+documents between offices; it does not provide insurance. Campus Admin and Campus Chief place a
+stamp on screen, or stamp and sign on paper and upload the scan. Other offices upload their files.
 
 Stack: Next.js App Router, strict TypeScript, Bun, PostgreSQL, Drizzle.
 
@@ -38,7 +38,7 @@ docs/reference/            the design specification
 | `login_attempts` | Rate-limit counters, shared by all server processes. |
 | `hospitals` | Hospitals that staff belong to and requests are sent to. |
 | `applications` | One student's paperwork, its `current_stage`, and `ACTIVE` or `COMPLETED`. |
-| `stage_submissions` | One row per attempt at a stage, with the chosen hospital and the original the server attached. |
+| `stage_submissions` | One row per attempt at a stage, with the chosen hospital, and the original and ID card the server attached. |
 | `requested_tests` | One row per medical test in a request to a hospital, with an optional doctor's slip. |
 | `documents` | File metadata. Rows are never overwritten; a new file is a new row. |
 | `application_events` | Append-only history. |
@@ -66,7 +66,7 @@ Stages, in order: `COLLEGE_ADMIN`, `ACADEMIC_WING`, `CAMPUS_CHIEF`, `TU`, `HOSPI
 | Status | Meaning |
 | --- | --- |
 | `LOCKED` | Not reached, or invalidated by a return. Derived, never stored: there is no live row. |
-| `DRAFT` | Waiting for the student's first submit. |
+| `DRAFT` | Waiting for the student's first submit. At `TU` only in applications from before automatic forwarding. |
 | `SUBMITTED` | Waiting for the office. |
 | `APPROVED` | The office approved this attempt. |
 | `REJECTED` | Refused. The student may submit a new attempt at the same stage. |
@@ -80,9 +80,9 @@ Stages, in order: `COLLEGE_ADMIN`, `ACADEMIC_WING`, `CAMPUS_CHIEF`, `TU`, `HOSPI
 | `REJECT` | Stage's office | `SUBMITTED` | `REJECTED`; the stage stays current |
 | `RETURN` | Stage's office | `SUBMITTED` | See below |
 
-An approval opens `ACADEMIC_WING` and `CAMPUS_CHIEF` as `SUBMITTED` (automatic forwarding), and
-`TU` and `HOSPITAL` as `DRAFT` (the student must submit). Approving `HOSPITAL` completes the
-application.
+An approval opens `ACADEMIC_WING`, `CAMPUS_CHIEF` and `TU` as `SUBMITTED` (automatic forwarding),
+and `HOSPITAL` as `DRAFT` (the student must submit). Approving `HOSPITAL` completes the
+application. The student still replies when TU rejects or asks for a revision.
 
 | Return from | To the student | To `ACADEMIC_WING` |
 | --- | --- | --- |
@@ -118,7 +118,7 @@ need every campus office to be able to request a revision, so it can return to t
 | `COLLEGE_ADMIN` ("Campus Admin") | `/admin/campus` | Their campus, once submitted to their stage |
 | `ACADEMIC_WING` | `/admin/academic-wing` | Their campus, once it reached their stage |
 | `CAMPUS_CHIEF` | `/admin/campus-chief` | Their campus, once it reached their stage |
-| `TU_ADMIN` | `/admin/tu` | Applications submitted to TU |
+| `TU_ADMIN` | `/admin/tu` | Applications forwarded or submitted to TU |
 | `HOSPITAL` | `/hospital` | Requests sent to their hospital |
 
 `/admin` redirects each of the four admin roles to its own page. Logged-out users are redirected
@@ -149,17 +149,18 @@ All offices share `ReviewDashboard`, `DecisionCard` and `src/server/review/servi
   open cannot decide a newer one.
 - `decide` locks the application row, then saves the status, file, event and notifications in one
   transaction. A second decision finds the status changed, gets a 409, and its file is removed.
-- An approval needs a file that differs from the one the office downloaded. Reject and return need
-  a comment, which the student can read.
+- An approval needs a stamp position or a file. A file must differ from the one the office
+  downloaded. Reject and return need a comment, which the student can read.
+- An approval's event records `{ method: "STAMP" | "MANUAL_UPLOAD", placement }`.
 - Student writes lock the user row (`NO KEY UPDATE`), then the application row.
 
 | Role | Reads these files, once the application reached it |
 | --- | --- |
 | Student | All of their own, except the unsigned campus letter, which stays hidden for good |
 | Campus Admin | FSU letter, student ID card, stamped FSU letter |
-| Academic Wing | Stamped FSU letter, campus letter |
-| Campus Chief | Campus letter, signed campus letter |
-| TU Admin | Signed campus letters students sent to TU, TU letter |
+| Academic Wing | Stamped FSU letter, student ID card, campus letter |
+| Campus Chief | Campus letter, student ID card, signed campus letter |
+| TU Admin | Signed campus letters and ID cards attached to what TU received, TU letter |
 | Hospital | TU letter, doctor's slips and approval slip of requests sent to it |
 
 Offices read history up to their own stage, plus later returns that came back to them or to an
@@ -170,13 +171,29 @@ uploads again. After a rejection by Academic Wing or Campus Chief, or a rejectio
 request by TU, the stage stays there, so the student sends the same approved papers with a reply.
 New papers would need a new stamp.
 
+## Stamp
+
+- `assets/stamp.png` is served only by `GET /api/stamp`, to Campus Admin and Campus Chief. The
+  running server reads it from the release folder, so deploy `assets/` with the app.
+- A position is `{ page, x, y, w }` in PDF points on the displayed page, from its top left. The
+  height follows the image.
+- `src/lib/pdf/stamp.ts` runs in the browser for the preview and on the server for the saved file.
+  The same input gives the same bytes. Photos first become a page that fits A4, turned upright.
+- The browser sends the position and the id of the document it showed. The server stamps the
+  current document, answers 409 if the id is another one, and never accepts stamped bytes.
+- The stamped PDF is a new document. The original is not changed. A stamp is a picture, not a
+  cryptographic signature.
+
 ## TU and Hospital
 
-- The student submits to TU with one action that carries no file and no id. The server picks the
-  approved original (`approvedOriginal`), checks its checksum, and stores it in
-  `stage_submissions.attached_document_id`. The TU letter is attached to a hospital request the same way.
-- TU can return a faulty campus letter to Academic Wing. That withdraws the signed letter, so only
-  the one signed after it can be sent. TU cannot read the new one before the student sends it.
+- Academic Wing's approval attaches the student's current ID card to the Campus Chief submission.
+  Campus Chief's approval attaches the new signed letter (`attached_document_id`) and the ID card
+  (`id_card_document_id`) to the TU submission. The server picks each file and checks its checksum.
+- A reply to Campus Chief or TU attaches the current files again. The TU letter is attached to a
+  hospital request the same way.
+- Applications left as a draft at TU keep the student's "Submit to TU" action.
+- TU can return a faulty campus letter to Academic Wing. That withdraws the signed letter. TU gets
+  the new one when Campus Chief approves it.
 - `POST /api/requests` takes the hospital, the tests and new slips in one request. Nothing
   medical is stored before the student sends it. All slips together can have 30 MB.
 - After a refusal the student corrects the tests, may keep earlier slips and may choose another

@@ -138,6 +138,8 @@ export const stageSubmissions = pgTable(
     hospitalId: uuid("hospital_id").references(() => hospitals.id),
     /** The approved original the server attached. TU and HOSPITAL stages only. */
     attachedDocumentId: uuid("attached_document_id").references((): AnyPgColumn => documents.id),
+    /** The student's ID card the server attached. CAMPUS_CHIEF and TU stages only. */
+    idCardDocumentId: uuid("id_card_document_id").references((): AnyPgColumn => documents.id),
     submittedAt: time("submitted_at"),
     decidedAt: time("decided_at"),
     decidedBy: uuid("decided_by").references(() => users.id),

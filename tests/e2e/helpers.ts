@@ -43,3 +43,16 @@ export async function approve(page: Page, label: string, button: string) {
   await page.getByRole("button", { name: button }).click();
   await expect(page.getByText("Approved. The student is notified.")).toBeVisible();
 }
+
+/** Opens the stamp placement and waits until the stamp is on the page. */
+export async function openStamp(page: Page) {
+  await openQueue(page);
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stamp", exact: true })).toBeVisible();
+}
+
+export async function approveWithStamp(page: Page) {
+  await openStamp(page);
+  await page.getByRole("button", { name: "Confirm and send" }).click();
+  await expect(page.getByText("Approved. The student is notified.")).toBeVisible();
+}

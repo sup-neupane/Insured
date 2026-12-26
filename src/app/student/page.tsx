@@ -64,6 +64,7 @@ export default async function StudentPage({ searchParams }: PageProps<"/student"
           )}
           {data && (
             <ReadyCard files={data.files}>
+              {/* Only applications from before Campus Chief's approval went to TU by itself. */}
               {stage === "TU" && status === "DRAFT" && <SendToTuForm />}
               {stage === "HOSPITAL" && yourTurn && (
                 <div>

@@ -108,7 +108,7 @@ async function refused(run: () => Promise<unknown>, message: string) {
 }
 
 describe("the whole route", () => {
-  test("three approvals deliver the signed letter to the student", async () => {
+  test("three approvals deliver the signed letter to the student and to TU", async () => {
     await approve("COLLEGE_ADMIN");
     expect(await where()).toBe("ACADEMIC_WING SUBMITTED 1");
     expect((await messages(user("ACADEMIC_WING"))).length).toBe(1);
@@ -120,7 +120,8 @@ describe("the whole route", () => {
     expect(await readDocument(student, unsigned!.id)).toBeNull();
 
     await approve("CAMPUS_CHIEF");
-    expect(await where()).toBe("TU DRAFT 1");
+    expect(await where()).toBe("TU SUBMITTED 1");
+    expect((await messages(user("TU_ADMIN"))).length).toBe(1);
     const [signed] = await files("SIGNED_CAMPUS_LETTER");
     expect((await contents(student, signed!.id)).length).toBe(signed!.sizeBytes);
     // Still hidden after signing.
@@ -135,7 +136,7 @@ describe("the whole route", () => {
     ]);
     const student_ = await messages(student);
     expect(student_.length).toBe(3);
-    expect(student_[2]).toContain("ready to download");
+    expect(student_[2]).toContain("now with TU, with your ID card");
     for (const role of ["COLLEGE_ADMIN", "ACADEMIC_WING", "CAMPUS_CHIEF"] as const) {
       expect([role, await listed(role, "approved"), await listed(role, "pending")]).toEqual([role, true, false]);
     }
@@ -296,10 +297,10 @@ describe("refusals change nothing", () => {
       return kinds.sort();
     };
     expect(await readable("COLLEGE_ADMIN")).toEqual(["FSU_LETTER", "STAMPED_FSU_LETTER", "STUDENT_ID"]);
-    expect(await readable("ACADEMIC_WING")).toEqual(["CAMPUS_LETTER", "STAMPED_FSU_LETTER"]);
-    expect(await readable("CAMPUS_CHIEF")).toEqual(["CAMPUS_LETTER", "SIGNED_CAMPUS_LETTER"]);
-    // TU has not received anything yet.
-    expect(await readable("TU_ADMIN")).toEqual([]);
+    expect(await readable("ACADEMIC_WING")).toEqual(["CAMPUS_LETTER", "STAMPED_FSU_LETTER", "STUDENT_ID"]);
+    expect(await readable("CAMPUS_CHIEF")).toEqual(["CAMPUS_LETTER", "SIGNED_CAMPUS_LETTER", "STUDENT_ID"]);
+    expect(await readable("TU_ADMIN")).toEqual(["SIGNED_CAMPUS_LETTER", "STUDENT_ID"]);
+    expect(await readable("HOSPITAL")).toEqual([]);
   });
 });
 

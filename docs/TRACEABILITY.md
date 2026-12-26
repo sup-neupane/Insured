@@ -3,11 +3,12 @@
 | Step | Screen | Tests |
 | --- | --- | --- |
 | Student writes and uploads the FSU letter | `/student/letter`, `/student/submit` | `e2e/phase2`, `integration/student` |
-| Campus Admin stamps, rejects or returns | `/admin/campus` | `integration/review`, `e2e/phase3` |
-| Academic Wing prepares the campus letter | `/admin/academic-wing` | `integration/review`, `e2e/phase3` |
-| Campus Chief signs | `/admin/campus-chief` | `integration/review`, `e2e/phase3` |
+| Campus Admin stamps on screen or uploads a scan, rejects or returns | `/admin/campus` | `unit/stamp`, `integration/stamp`, `integration/review`, `e2e/stamp`, `e2e/phase3` |
+| Academic Wing prepares the campus letter and forwards the ID card | `/admin/academic-wing` | `integration/stamp`, `integration/review`, `e2e/stamp` |
+| Campus Chief stamps on screen or uploads a scan | `/admin/campus-chief` | `integration/stamp`, `integration/review`, `e2e/stamp`, `e2e/phase3` |
 | Student downloads the signed letter | `/student` | `e2e/phase3` |
-| Student submits to TU | `/student` | `integration/tu-hospital`, `e2e/phase4` |
+| Letter and ID card go to TU automatically | `/admin/tu` | `integration/stamp`, `integration/tu-hospital`, `e2e/phase4` |
+| Student submits an older draft to TU | `/student` | `integration/tu-hospital` (service only) |
 | TU decides | `/admin/tu` | `integration/tu-hospital`, `e2e/phase4` |
 | Student downloads the TU letter | `/student` | `integration/matrix` (access), `e2e/phase4` (flow) |
 | Student requests medical tests | `/student/request` | `integration/tu-hospital`, `e2e/phase4` |

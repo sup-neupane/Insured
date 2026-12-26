@@ -279,6 +279,36 @@ describe("approvals", () => {
     expect((await get(`/api/documents/${unsigned}`, owner.cookie)).status).toBe(404);
   }, 20_000);
 
+  test("a stamp position over HTTP: checked, stale ids refused, then saved", async () => {
+    const owner = await student("HTTP5");
+    await saveUpload(owner.id, "FSU_LETTER", "letter.pdf", await pdf());
+    await saveUpload(owner.id, "STUDENT_ID", "id.pdf", await pdf());
+    const uploads = await getUploads(owner.id);
+    const applicationId = await submitApplication(owner, {
+      letter: uploads.find((u) => u.kind === "FSU_LETTER")!.id,
+      idCard: uploads.find((u) => u.kind === "STUDENT_ID")!.id,
+    });
+    const admin = await staff("COLLEGE_ADMIN");
+    const id = await waiting(applicationId, "COLLEGE_ADMIN");
+    const [letter] = await getDb().select().from(documents)
+      .where(and(eq(documents.applicationId, applicationId), eq(documents.kind, "FSU_LETTER")));
+    const stamp = (placement: unknown, sourceId = letter!.id) =>
+      ({ type: "APPROVE", sourceId, placement: typeof placement === "string" ? placement : JSON.stringify(placement) });
+    const good = { page: 0, x: 36, y: 36, w: 100 };
+
+    for (const bad of ["not json", "null", {}, { ...good, page: 0.5 }, { ...good, x: -1 }, { ...good, w: 0 }, { ...good, x: 290 }, { ...good, page: 1 }])
+      expect((await decide(id, admin, stamp(bad))).status).toBe(400);
+    expect((await decide(id, admin, { type: "APPROVE", placement: JSON.stringify(good) })).status).toBe(400);
+    expect((await decide(id, admin, { ...stamp(good), file: await scan() })).status).toBe(400);
+    expect((await decide(id, admin, stamp(good, crypto.randomUUID()))).status).toBe(409);
+    expect((await decide(id, admin, stamp(good), "https://evil.test")).status).toBe(403);
+    expect((await decide(id, admin, stamp(good))).status).toBe(200);
+    expect((await decide(id, admin, stamp(good))).status).toBe(409);
+    const [stamped] = await getDb().select().from(documents)
+      .where(and(eq(documents.applicationId, applicationId), eq(documents.kind, "STAMPED_FSU_LETTER")));
+    expect([stamped!.originalName, stamped!.mimeType]).toEqual(["letter-stamped.pdf", "application/pdf"]);
+  }, 20_000);
+
   test("TU and hospital over HTTP: no substitute letter, and medical data stays private", async () => {
     const owner = await student("HTTP3");
     const other = await student("HTTP4");
@@ -312,16 +342,18 @@ describe("approvals", () => {
     expect(await approve("COLLEGE_ADMIN", admin!)).toBe(200);
     expect(await approve("ACADEMIC_WING", wing!)).toBe(200);
     expect(await approve("CAMPUS_CHIEF", chief!)).toBe(200);
-    expect((await decide(await waiting(applicationId, "TU"), tu!, { type: "REJECT", comment: "x" })).status).toBe(404);
     expect(await (await get("/student/request", owner.cookie)).status).toBe(307);
 
-    // Extra fields in the form change nothing.
-    const sent = await submit("/student", "Submit to TU", { document: other.id, letter: "mine.pdf" }, owner.cookie);
-    expect(location(sent)).toBe("/student?notice=sent-to-tu");
+    // Forwarded without the student.
+    const waitingForTu = await (await get("/student", owner.cookie)).text();
+    expect(waitingForTu).toContain("Wait for TU");
+    expect(waitingForTu).not.toContain("Submit to TU");
     const signed = await only("SIGNED_CAMPUS_LETTER");
     const [atTu] = await getDb().select().from(stageSubmissions).where(eq(stageSubmissions.attachedDocumentId, signed));
     expect(atTu!.stage).toBe("TU");
-    expect(await (await get("/admin/tu", tu)).text()).toContain(signed);
+    const queue = await (await get(`/admin/tu?id=${applicationId}`, tu)).text();
+    expect(queue).toContain(signed);
+    expect(queue).toContain(atTu!.idCardDocumentId!);
     expect(await approve("TU", tu!)).toBe(200);
     const letter = await only("TU_LETTER");
     expect((await get(`/api/documents/${letter}?download=1`, owner.cookie)).status).toBe(200);

@@ -36,8 +36,8 @@ test("revision, resubmission and three approvals", async ({ browser }, info) => 
   await expect(admin!.locator("form canvas")).toBeVisible();
   await admin!.screenshot({ path: info.outputPath("confirm.png"), fullPage: true });
   await approve(admin!, "Stamped FSU letter", "Approve and send to Academic Wing");
-  await approve(wing!, "Campus letter", "Approve and send to Campus Chief");
-  await approve(chief!, "Signed campus letter", "Approve and send to student");
+  await approve(wing!, "Campus letter", "Approve and send letter and ID card to Campus Chief");
+  await approve(chief!, "Signed campus letter", "Approve and send letter and ID card to TU");
   await chief!.getByRole("link", { name: "Approved", exact: true }).click();
   await expect(chief!.getByRole("heading", { name: "Now at TU" })).toBeVisible();
   await expect(chief!.locator("canvas").first()).toBeVisible();
@@ -45,6 +45,8 @@ test("revision, resubmission and three approvals", async ({ browser }, info) => 
 
   await student.goto("/student");
   await expect(student.getByRole("heading", { name: "Your signed campus letter is ready" })).toBeVisible();
+  await expect(student.getByText("Wait for TU")).toBeVisible();
+  await expect(student.getByRole("button", { name: "Submit to TU" })).toHaveCount(0);
   const pending = student.waitForEvent("download");
   await student.getByRole("link", { name: "Download signed letter" }).click();
   expect((await pending).suggestedFilename()).toBe("scan.pdf");

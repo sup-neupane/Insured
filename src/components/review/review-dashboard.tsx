@@ -8,7 +8,7 @@ import { FilePreview } from "@/components/file-preview";
 import { PortalBar } from "@/components/portal-bar";
 import { StatusTag } from "@/components/status-tag";
 import { Tag } from "@/components/tag";
-import { STAGE_LABELS, type Stage } from "@/lib/domain";
+import { DOCUMENT_LABELS, STAGE_LABELS, type Stage } from "@/lib/domain";
 import { formatDate } from "@/lib/format";
 import { FILTER_LABELS, QUEUE_FILTERS, REVIEWS } from "@/lib/review";
 import { DASHBOARDS, stageOf, type Viewer } from "@/server/authorization";
@@ -111,11 +111,16 @@ function Review({
   historyHref: (page: number) => string;
 }) {
   const { application, state, student, submission, request, waiting, files, history } = review;
-  const { input, output } = REVIEWS[stage];
+  const { input, output, showsIdCard } = REVIEWS[stage];
   // Files come newest first.
   const received = files.find((file) => file.kind === input);
   const issued = submission.status === "APPROVED" ? files.find((file) => file.kind === output) : undefined;
   const shown = issued ?? received;
+  // The one sent along with this submission. Academic Wing gets none attached and reads the newest.
+  const idCard = showsIdCard
+    ? files.find((file) => file.id === submission.idCardDocumentId) ?? files.find((file) => file.kind === "STUDENT_ID")
+    : undefined;
+  const papers = [shown, idCard].filter((file) => file !== undefined);
   // What a hospital decided is between the student and that hospital.
   const status = state.currentStage !== "HOSPITAL" ? state.stages[state.currentStage].status
     : stage === "HOSPITAL" ? submission.status : null;
@@ -124,14 +129,22 @@ function Review({
   return (
     <div className="stack">
       {request && <RequestDetails request={request} preview />}
-      {shown && <FilePreview key={shown.id} url={`/api/documents/${shown.id}`} mimeType={shown.mimeType} name={shown.originalName} tall />}
+      <div className={papers.length > 1 ? "papers" : undefined}>
+        {papers.map((file) => (
+          <section key={file.id} aria-label={DOCUMENT_LABELS[file.kind]}>
+            <h3>{DOCUMENT_LABELS[file.kind]}</h3>
+            <FilePreview url={`/api/documents/${file.id}`} mimeType={file.mimeType} name={file.originalName} tall />
+          </section>
+        ))}
+      </div>
       {waiting && (
         <DecisionCard
           key={submission.id}
           submissionId={submission.id}
           stage={stage}
           student={student}
-          download={received ? { id: received.id, name: received.originalName } : null}
+          source={received ? { id: received.id, name: received.originalName, mimeType: received.mimeType } : null}
+          idCard={idCard ? { id: idCard.id, name: idCard.originalName } : null}
         />
       )}
       <Card>
