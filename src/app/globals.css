@@ -92,3 +92,10 @@ button.item{color:inherit;cursor:pointer}
 a.item:hover,button.item:hover{border-color:var(--ink)}
 .hospitals{margin-top:16px}
 .contact{display:inline-block;color:inherit;padding:8px 16px 8px 0}
+/* Added for stamp approval. */
+.papers{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:760px){.papers{grid-template-columns:minmax(0,1fr)}}
+.stamp{position:absolute;outline:1px dashed var(--ink);z-index:2}
+.stamp [role=button]{height:100%;touch-action:none;cursor:move;user-select:none}
+.stamp img{display:block;width:100%;height:100%;pointer-events:none}
+.stamp .grip.size{right:-16px;bottom:-16px}

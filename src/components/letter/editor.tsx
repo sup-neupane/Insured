@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useState, type PointerEvent } from "react";
+import { useEffect, useState } from "react";
 import { Button, ButtonLink } from "@/components/button";
 import { Card } from "@/components/card";
 import { FONT_SIZES, FONT_STACK, LINE_HEIGHT, type TextBox } from "@/lib/letter";
+import { clamp, useDrag, ZoomButtons } from "./canvas-tools";
 import { exportPdf } from "./export";
 import { PageCanvas, usePdfPages, useWidth } from "./pdf";
 
 type Props = { initial: TextBox[]; initialRevision: number; readOnly: boolean };
-type Drag = { id: string; mode: "move" | "size"; px: number; py: number; start: TextBox };
-
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
@@ -24,7 +22,7 @@ export function LetterEditor({ initial, initialRevision, readOnly }: Props) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [drag, setDrag] = useState<Drag | null>(null);
+  const bind = useDrag<TextBox>();
   const [ref, width] = useWidth();
   const { pages, error } = usePdfPages(template);
 
@@ -59,19 +57,8 @@ export function LetterEditor({ initial, initialRevision, readOnly }: Props) {
     setDirty(true);
   }
 
-  function startDrag(event: PointerEvent, box: TextBox, mode: Drag["mode"]) {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setSelected(box.id);
-    setDrag({ id: box.id, mode, px: event.clientX, py: event.clientY, start: box });
-  }
-
-  function move(event: PointerEvent, scale: number, page: { width: number; height: number }) {
-    if (!drag) return;
-    const dx = (event.clientX - drag.px) / scale;
-    const dy = (event.clientY - drag.py) / scale;
-    const { start, id } = drag;
-    change(id, drag.mode === "move"
+  function move(mode: "move" | "size", start: TextBox, dx: number, dy: number, page: { width: number; height: number }) {
+    change(start.id, mode === "move"
       ? { x: clamp(start.x + dx, 0, page.width - start.w), y: clamp(start.y + dy, 0, page.height - start.h) }
       : { w: clamp(start.w + dx, 30, page.width - start.x), h: clamp(start.h + dy, start.size * LINE_HEIGHT, page.height - start.y) });
   }
@@ -141,8 +128,7 @@ export function LetterEditor({ initial, initialRevision, readOnly }: Props) {
             </Button>
           </>
         )}
-        <Button aria-label="Zoom out" disabled={zoom <= 0.75} onClick={() => setZoom(zoom - 0.25)}>−</Button>
-        <Button aria-label="Zoom in" disabled={zoom >= 3} onClick={() => setZoom(zoom + 0.25)}>+</Button>
+        <ZoomButtons zoom={zoom} onChange={setZoom} />
         {!readOnly && <Button onClick={save} disabled={busy || !dirty}>Save draft</Button>}
         <Button primary onClick={download} disabled={busy || !template}>Download PDF</Button>
         {!readOnly && <ButtonLink href="/student/submit" onClick={(e) => {
@@ -188,10 +174,7 @@ export function LetterEditor({ initial, initialRevision, readOnly }: Props) {
                           key={mode}
                           className={`grip ${mode}`}
                           aria-label={mode === "move" ? "Move box" : "Resize box"}
-                          onPointerDown={(e) => startDrag(e, box, mode)}
-                          onPointerMove={(e) => move(e, scale, view)}
-                          onPointerUp={() => setDrag(null)}
-                          onPointerCancel={() => setDrag(null)}
+                          {...bind(box, scale, (start, dx, dy) => move(mode, start, dx, dy, view))}
                         >
                           {mode === "move" ? "✥" : "⤡"}
                         </span>
