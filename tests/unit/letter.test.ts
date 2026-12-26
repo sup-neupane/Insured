@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { PDFDocument } from "pdf-lib";
-import { EMPTY_LETTER, letterDate, letterErrors, letterFieldsSchema, type LetterFields } from "@/lib/letter";
-import { fitSignature, LETTER, PAD, strokePath, wrap, type Stroke } from "@/lib/letter-layout";
+import { EMPTY_LETTER, MAX_SIGNATURE_CHARS, letterDate, letterErrors, letterFieldsSchema, type LetterFields } from "@/lib/letter";
+import { LETTER, wrap } from "@/lib/letter-layout";
 
 const filled: LetterFields = {
-  year: "2083", month: "9", day: "११", reason: "दुर्घटनाले मेरो जीवन", name: "राम", signature: [[[10, 10], [50, 40]]],
+  year: "2083", month: "9", day: "११", reason: "दुर्घटनाले मेरो जीवन", name: "राम", signature: "data:image/png;base64,iVBORw0KGgo=",
 };
 
 test("the date is printed in Nepali digits, and a blank one looks like the empty form", () => {
@@ -27,12 +27,14 @@ describe("what is missing", () => {
   });
 });
 
-test("a draft may be incomplete but not oversized or outside the signature pad", () => {
+test("a draft may be incomplete but not oversized, and its signature is a PNG", () => {
   const valid = (patch: object) => letterFieldsSchema.safeParse({ ...filled, ...patch }).success;
   expect(letterFieldsSchema.safeParse(EMPTY_LETTER).success).toBe(true);
   expect(valid({ reason: "क".repeat(401) })).toBe(false);
-  expect(valid({ signature: [[[PAD.width + 1, 0]]] })).toBe(false);
-  expect(valid({ signature: [[]] })).toBe(false);
+  for (const signature of [
+    "https://example.com/a.png", "data:image/svg+xml;base64,AAAA", 'data:image/png;base64,AA"onload', [[[1, 1]]],
+    `data:image/png;base64,${"A".repeat(MAX_SIGNATURE_CHARS)}`,
+  ]) expect(valid({ signature })).toBe(false);
 });
 
 describe("wrapping", () => {
@@ -45,22 +47,6 @@ describe("wrapping", () => {
     const lines = wrap("a किकिकिकि", 3, measure);
     expect(lines.slice(1).join("")).toBe("किकिकिकि");
     for (const line of lines.slice(1)) expect(line.startsWith("क")).toBe(true);
-  });
-});
-
-describe("signature", () => {
-  const box = LETTER.signature;
-  test("stays in its place and keeps its proportions", () => {
-    const strokes: Stroke[] = [[[0, 0], [600, 0]], [[600, 240]]];
-    const points = fitSignature(strokes, box).flat();
-    for (const [x, y] of points) {
-      expect(x >= box.x - 0.01 && x <= box.x + box.w + 0.01).toBe(true);
-      expect(y >= box.y - 0.01 && y <= box.y + box.h + 0.01).toBe(true);
-    }
-    expect((points[1]![0] - points[0]![0]) / (points[2]![1] - points[1]![1])).toBeCloseTo(600 / 240, 6);
-  });
-  test("a dot is drawn, and stays a dot", () => {
-    expect(strokePath(fitSignature([[[5, 5]]], box)[0]!)).toMatch(/^M [\d.]+ [\d.]+ L [\d.]+ [\d.]+$/);
   });
 });
 

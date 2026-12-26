@@ -47,6 +47,14 @@ const upright = ({ x, y, w }: typeof at) => {
   return { topLeft: [x, y], topRight: [x + w, y], bottomRight: [x + w, round(y + w * RATIO)] };
 };
 
+test("a signature is drawn under the stamp, each at its own place", async () => {
+  const placement = { page: 0, x: 150, y: 300, w: 60 };
+  const { found } = await images(await stampPdf(await pdf(), "application/pdf", stamp, at, { image: stamp, placement }));
+  expect(found).toEqual([upright(placement), upright(at)]);
+  await expect(stampPdf(await pdf(), "application/pdf", stamp, at, { image: stamp, placement: { ...placement, x: 290 } }))
+    .rejects.toThrow("The signature must be completely on the page.");
+});
+
 describe("the stamp lands upright where it was placed", () => {
   for (const rotation of [0, 90, 180, 270]) {
     test(`page rotated by ${rotation}`, async () => {

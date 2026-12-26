@@ -2,7 +2,8 @@
 
 Insured digitizes the student medical insurance paperwork at Pulchowk Campus (TU). It moves
 documents between offices; it does not provide insurance. Campus Admin and Campus Chief place a
-stamp on screen, or stamp and sign on paper and upload the scan. Other offices upload their files.
+stamp on screen, or stamp and sign on paper and upload the scan. Other offices fill in their letter on
+screen or upload a file.
 
 Stack: Next.js App Router, strict TypeScript, Bun, PostgreSQL, Drizzle.
 
@@ -173,16 +174,30 @@ New papers would need a new stamp.
 
 ## Stamp
 
-- `assets/stamp.png` is served only by `GET /api/stamp`, to Campus Admin and Campus Chief. The
+- `GET /api/stamp` gives an office only its own stamp: `stamp.png` to Campus Admin, `campus_stamp.png`
+  to Pulchowk's Campus Chief, `tu_stamp.png` to TU. `scripts/build-stamps.ts` draws the last two. The
   running server reads it from the release folder, so deploy `assets/` with the app.
 - A position is `{ page, x, y, w }` in PDF points on the displayed page, from its top left. The
   height follows the image.
 - `src/lib/pdf/stamp.ts` runs in the browser for the preview and on the server for the saved file.
   The same input gives the same bytes. Photos first become a page that fits A4, turned upright.
+- Campus Chief also uploads a signature and places it. The server checks the PNG and draws it under the
+  stamp. Only the finished letter keeps it.
 - The browser sends the position and the id of the document it showed. The server stamps the
   current document, answers 409 if the id is another one, and never accepts stamped bytes.
 - The stamped PDF is a new document. The original is not changed. A stamp is a picture, not a
   cryptographic signature.
+
+## Letters that offices fill in
+
+- Academic Wing fills in the campus letter, TU its letter to the hospital, and T.U. Teaching Hospital the
+  OPD ticket. `src/lib/office-forms.ts` holds the fields and the text, `src/lib/office-layout.ts` the
+  positions. `officeForm` hides a form from institutions whose letterhead it is not; they upload a file.
+- The browser builds the PDF and sends it like an uploaded file, so the event records `MANUAL_UPLOAD`.
+  The form is not saved: it is lost when the page is closed.
+- The TU letter always carries TU's stamp. Campus Chief stamps the campus letter at the next stage.
+- `GET /api/letter-template?form=` gives an office only its own letterhead.
+- The scans the templates were retyped from hold a student's medical data. Do not commit them.
 
 ## TU and Hospital
 
@@ -237,7 +252,7 @@ an application is with a hospital, but not which one or what it decided.
   pages are layers of one sheet, so the body moves down when the reason needs 2 or 3 lines. To
   change the text, edit `scripts/build-letter-template.ts` and run `bun run letter:template`.
 - pdf-lib cannot shape Devanagari, so the browser draws each filled-in line to a 576 dpi PNG. The
-  signature is stored as strokes and drawn as vector lines.
+  signature is an uploaded picture. The browser removes the paper, crops it and keeps a small PNG in the draft.
 - `letter_drafts.boxes` holds text from the old drag-and-drop editor. Nothing reads it.
   
 ## UI

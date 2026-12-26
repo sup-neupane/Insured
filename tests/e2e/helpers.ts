@@ -23,22 +23,47 @@ export async function login(browser: Browser, as: "student" | "staff", identifie
 
 export const REASON = "अचानक भएको दुर्घटनाले मेरो दैनिक जीवन";
 
-/** Fills in everything on the FSU letter, with a drawn signature. */
+/** Uploads a photo of a signature: blue ink on unevenly lit paper. */
+export async function sign(page: Page, label: string) {
+  const photo = await page.evaluate(() => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 1600, height: 1000 });
+    const ctx = canvas.getContext("2d")!;
+    const paper = ctx.createLinearGradient(0, 0, 1600, 1000);
+    paper.addColorStop(0, "#f4f1ea");
+    paper.addColorStop(1, "#8f8c86");
+    ctx.fillStyle = paper;
+    ctx.fillRect(0, 0, 1600, 1000);
+    ctx.strokeStyle = "#1c2b6b";
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    for (let i = 0; i <= 300; i++) ctx.lineTo(400 + i * 2.6, 500 + 130 * Math.sin(i / 14) * Math.cos(i / 90));
+    ctx.stroke();
+    return canvas.toDataURL("image/jpeg", 0.85).split(",")[1]!;
+  });
+  await page.getByLabel(label, { exact: true }).setInputFiles({ name: "sign.jpg", mimeType: "image/jpeg", buffer: Buffer.from(photo, "base64") });
+  const image = page.getByRole("img", { name: "Your signature" });
+  await expect(image).toBeVisible();
+  // Only the ink is left: cut to its edges, with a transparent background.
+  const { ratio, clear } = await image.evaluate((element: HTMLImageElement) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: element.naturalWidth, height: element.naturalHeight });
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(element, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    return { ratio: canvas.width / canvas.height, clear: data.filter((v, i) => i % 4 === 3 && v < 20).length / (data.length / 4) };
+  });
+  expect(ratio).toBeGreaterThan(2.4);
+  expect(ratio).toBeLessThan(3.6);
+  expect(clear).toBeGreaterThan(0.7);
+}
+
+/** Fills in everything on the FSU letter, with a signature. */
 export async function fillLetter(page: Page, reason = REASON) {
   await page.getByLabel("Year (B.S.)").fill("2083");
   await page.getByLabel("Month").fill("9");
   await page.getByLabel("Day").fill("11");
   await page.getByLabel("Reason").fill(reason);
   await page.getByLabel("Name").fill("राम बहादुर थापा");
-  const pad = page.getByRole("img", { name: "Signature" });
-  await pad.scrollIntoViewIfNeeded();
-  const box = (await pad.boundingBox())!;
-  const at = (x: number, y: number) => [box.x + box.width * x, box.y + box.height * y] as const;
-  await page.mouse.move(...at(0.15, 0.6));
-  await page.mouse.down();
-  for (let i = 1; i <= 24; i++) await page.mouse.move(...at(0.15 + i * 0.028, 0.5 + 0.3 * Math.sin(i * 0.9)));
-  await page.mouse.up();
-  await expect(pad.locator("path")).toHaveCount(1);
+  await sign(page, "Signature");
 }
 
 export async function submitLetter(page: Page) {
@@ -73,6 +98,10 @@ export async function openStamp(page: Page) {
 
 export async function approveWithStamp(page: Page) {
   await openStamp(page);
+  if (await page.getByLabel("Your signature", { exact: true }).count()) {
+    await expect(page.getByRole("button", { name: "Confirm and send" })).toBeDisabled();
+    await sign(page, "Your signature");
+  }
   await page.getByRole("button", { name: "Confirm and send" }).click();
   await expect(page.getByText("Approved. The student is notified.")).toBeVisible();
 }

@@ -14,7 +14,7 @@ const placement = z.string().max(500).transform((text, ctx) => {
 }).pipe(stampPlacementSchema);
 
 const fields = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("APPROVE"), placement: placement.optional(), sourceId: z.uuid().optional() })
+  z.object({ type: z.literal("APPROVE"), placement: placement.optional(), signaturePlacement: placement.optional(), sourceId: z.uuid().optional() })
     .refine((form) => !form.placement === !form.sourceId),
   z.object({ type: z.literal("REJECT") }),
   z.object({ type: z.literal("RETURN"), to: z.enum(["STUDENT", "ACADEMIC_WING"]) }),
@@ -22,7 +22,8 @@ const fields = z.discriminatedUnion("type", [
 
 /**
  * A form with type, to (for RETURN) and comment. APPROVE also needs a file, or a stamp position
- * as `placement` with the id of the previewed document as `sourceId`.
+ * as `placement` with the id of the previewed document as `sourceId`. Campus Chief's stamp also needs
+ * a PNG as `signature` and its position as `signaturePlacement`.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await apiViewer(request, false);
@@ -36,10 +37,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
     const comment = String(form.get("comment") ?? "");
     const file = form.get("file");
+    const signature = form.get("signature");
+    const signedAt = parsed.data.type === "APPROVE" ? parsed.data.signaturePlacement : undefined;
+    if ((signature instanceof File) !== Boolean(signedAt)) return fail(400, "The decision is not valid.");
     const decision: Decision = parsed.data.type === "APPROVE"
       ? {
           type: "APPROVE", comment,
-          stamp: parsed.data.placement && { sourceId: parsed.data.sourceId!, placement: parsed.data.placement },
+          stamp: parsed.data.placement && {
+            sourceId: parsed.data.sourceId!, placement: parsed.data.placement,
+            signature: signature instanceof File && signedAt
+              ? { image: new Uint8Array(await signature.arrayBuffer()), placement: signedAt } : undefined,
+          },
           file: file instanceof File ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null,
         }
       : { ...parsed.data, comment };

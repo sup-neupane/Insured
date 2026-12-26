@@ -1,14 +1,13 @@
 import { z } from "zod";
-import { PAD } from "./letter-layout";
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_PAGES = 10;
 export const UPLOAD_KINDS = ["FSU_LETTER", "STUDENT_ID"] as const;
 export type UploadKind = (typeof UPLOAD_KINDS)[number];
 
-const point = z.tuple([z.number().min(0).max(PAD.width), z.number().min(0).max(PAD.height)]);
-export const MAX_STROKES = 60;
-export const MAX_STROKE_POINTS = 1000;
+/** A signature is a small PNG as a data URL, or empty. */
+export const MAX_SIGNATURE_CHARS = 300_000;
+const signature = z.string().max(MAX_SIGNATURE_CHARS).regex(/^(data:image\/png;base64,[A-Za-z0-9+/]+={0,2})?$/);
 
 /** What the student fills in on the FSU letter. A saved draft may be incomplete. */
 export const letterFieldsSchema = z.object({
@@ -18,10 +17,10 @@ export const letterFieldsSchema = z.object({
   day: z.string().max(2),
   reason: z.string().max(400),
   name: z.string().max(80),
-  signature: z.array(z.array(point).min(1).max(MAX_STROKE_POINTS)).max(MAX_STROKES),
+  signature,
 });
 export type LetterFields = z.infer<typeof letterFieldsSchema>;
-export const EMPTY_LETTER: LetterFields = { year: "", month: "", day: "", reason: "", name: "", signature: [] };
+export const EMPTY_LETTER: LetterFields = { year: "", month: "", day: "", reason: "", name: "", signature: "" };
 
 const NEPALI_DIGITS = "०१२३४५६७८९";
 export const toNepaliDigits = (text: string) => text.replace(/[0-9]/g, (digit) => NEPALI_DIGITS[Number(digit)]!);
@@ -30,6 +29,10 @@ const toNumber = (text: string) => {
   return /^[0-9]+$/.test(digits) ? Number(digits) : NaN;
 };
 const within = (text: string, min: number, max: number) => toNumber(text) >= min && toNumber(text) <= max;
+
+/** Whether the parts form a date in Bikram Sambat. */
+export const isDate = ({ year, month, day }: Pick<LetterFields, "year" | "month" | "day">) =>
+  within(year, 2080, 2099) && within(month, 1, 12) && within(day, 1, 32);
 
 /** The date as printed. Without one it looks like the empty form. */
 export function letterDate({ year, month, day }: Pick<LetterFields, "year" | "month" | "day">) {
@@ -40,11 +43,11 @@ export function letterDate({ year, month, day }: Pick<LetterFields, "year" | "mo
 /** What is still missing before the letter can be downloaded. */
 export function letterErrors(fields: LetterFields) {
   const errors: Partial<Record<"date" | "reason" | "name" | "signature", string>> = {};
-  if (!within(fields.year, 2080, 2099) || !within(fields.month, 1, 12) || !within(fields.day, 1, 32))
+  if (!isDate(fields))
     errors.date = "Enter the date in Bikram Sambat, for example 2083 / 9 / 11.";
   if (!fields.reason.trim()) errors.reason = "Enter your reason.";
   if (!fields.name.trim()) errors.name = "Enter your name.";
-  if (fields.signature.length === 0) errors.signature = "Sign in the box.";
+  if (!fields.signature) errors.signature = "Upload your signature.";
   return errors;
 }
 

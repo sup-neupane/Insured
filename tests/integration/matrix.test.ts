@@ -133,7 +133,11 @@ describe("routes", () => {
     { method: "GET", url: "/api/notifications/unread", allowed: ROLES },
     { method: "GET", url: `/api/documents/${id}`, allowed: ROLES },
     { method: "GET", url: "/api/letter-template", allowed: ["STUDENT"] },
-    { method: "GET", url: "/api/stamp", allowed: ["COLLEGE_ADMIN", "CAMPUS_CHIEF"] },
+    { method: "GET", url: "/api/letter-template?form=CAMPUS", allowed: ["ACADEMIC_WING"] },
+    { method: "GET", url: "/api/letter-template?form=TU", allowed: ["TU_ADMIN"] },
+    { method: "GET", url: "/api/letter-template?form=OPD", allowed: ["HOSPITAL"] },
+    { method: "GET", url: "/api/letter-template?form=nope", allowed: [] },
+    { method: "GET", url: "/api/stamp", allowed: ["COLLEGE_ADMIN", "CAMPUS_CHIEF", "TU_ADMIN"] },
     { method: "GET", url: `/api/uploads/${id}`, allowed: ["STUDENT"] },
     { method: "PUT", url: "/api/draft", allowed: ["STUDENT"] },
     { method: "POST", url: "/api/uploads", allowed: ["STUDENT"] },
@@ -160,11 +164,15 @@ describe("routes", () => {
 });
 
 test("the production build serves the stamp, and only through its route", async () => {
-  const response = await call("/api/stamp", { role: "CAMPUS_CHIEF" });
-  expect([response.status, response.headers.get("content-type")]).toEqual([200, "image/png"]);
-  expect(response.headers.get("cache-control")).toBe("private, no-store");
-  expect(await response.bytes()).toEqual(await Bun.file("assets/stamp.png").bytes());
-  for (const url of ["/stamp.png", "/assets/stamp.png"]) expect((await call(url)).status).toBe(404);
+  for (const [role, file] of [
+    ["COLLEGE_ADMIN", "stamp.png"], ["CAMPUS_CHIEF", "campus_stamp.png"], ["TU_ADMIN", "tu_stamp.png"],
+  ] as const) {
+    const response = await call("/api/stamp", { role });
+    expect([response.status, response.headers.get("content-type")]).toEqual([200, "image/png"]);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.bytes()).toEqual(await Bun.file(`assets/${file}`).bytes());
+  }
+  for (const url of ["/stamp.png", "/assets/stamp.png", "/assets/tu_stamp.png"]) expect((await call(url)).status).toBe(404);
 });
 
 test("every response carries the security headers", async () => {

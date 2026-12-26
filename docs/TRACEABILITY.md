@@ -5,6 +5,7 @@
 | Student fills in, signs, downloads and uploads the FSU letter | `/student/letter`, `/student/submit` | `unit/letter`, `e2e/phase2`, `integration/student` |
 | Campus Admin stamps on screen or uploads a scan, rejects or returns | `/admin/campus` | `unit/stamp`, `integration/stamp`, `integration/review`, `e2e/stamp`, `e2e/phase3` |
 | Academic Wing prepares the campus letter and forwards the ID card | `/admin/academic-wing` | `integration/stamp`, `integration/review`, `e2e/stamp` |
+| Academic Wing, TU and Hospital fill in their letter on screen | `/admin/academic-wing`, `/admin/tu`, `/hospital` | `unit/office-forms`, `integration/matrix` (access), `e2e/office-letters` |
 | Campus Chief stamps on screen or uploads a scan | `/admin/campus-chief` | `integration/stamp`, `integration/review`, `e2e/stamp`, `e2e/phase3` |
 | Student downloads the signed letter | `/student` | `e2e/phase3` |
 | Letter and ID card go to TU automatically | `/admin/tu` | `integration/stamp`, `integration/tu-hospital`, `e2e/phase4` |
