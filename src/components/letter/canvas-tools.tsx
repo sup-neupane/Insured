@@ -3,9 +3,7 @@
 import { useState, type PointerEvent } from "react";
 import { Button } from "@/components/button";
 
-/** Shared by the letter editor and the stamp placer. */
-
-export const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
+/** Used by the stamp placer. */
 
 /**
  * Pointer dragging for things on a page. `bind` gives the handlers of one handle; `onMove`

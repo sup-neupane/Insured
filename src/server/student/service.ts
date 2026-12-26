@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { DOCUMENT_LABELS, type DocumentKind, type Stage } from "@/lib/domain";
-import type { TextBox, UploadKind } from "@/lib/letter";
+import type { LetterFields, UploadKind } from "@/lib/letter";
 import { startApplication, studentMaySubmit, transition } from "@/lib/workflow/state-machine";
 import { canReadDocument, type Actor } from "../authorization/policy";
 import { getDb } from "../db";
@@ -53,16 +53,16 @@ async function lockEditable(tx: Tx, studentId: string) {
 
 export async function getDraft(studentId: string) {
   const [draft] = await getDb().select().from(letterDrafts).where(eq(letterDrafts.studentId, studentId));
-  return { boxes: (draft?.boxes ?? []) as TextBox[], revision: draft?.revision ?? 0 };
+  return { fields: draft?.fields ?? null, revision: draft?.revision ?? 0 };
 }
 
-export function saveDraft(studentId: string, boxes: TextBox[], revision: number) {
+export function saveDraft(studentId: string, fields: LetterFields, revision: number) {
   return getDb().transaction(async (tx) => {
     await lockEditable(tx, studentId);
     const [current] = await tx.select().from(letterDrafts).where(eq(letterDrafts.studentId, studentId));
     if ((current?.revision ?? 0) !== revision)
       throw new StudentError("This draft was saved elsewhere. Reload before saving.");
-    const values = { boxes, revision: revision + 1, updatedAt: new Date() };
+    const values = { fields, revision: revision + 1, updatedAt: new Date() };
     await tx.insert(letterDrafts).values({ studentId, ...values })
       .onConflictDoUpdate({ target: letterDrafts.studentId, set: values });
     return revision + 1;

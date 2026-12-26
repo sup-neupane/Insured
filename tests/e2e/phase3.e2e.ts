@@ -11,8 +11,7 @@ test("revision, resubmission and three approvals", async ({ browser }, info) => 
   );
 
   await student.goto("/student/letter");
-  await student.getByRole("button", { name: "Add text" }).first().click();
-  await student.getByRole("textbox").last().fill("Wrong date");
+  await student.getByLabel("Reason").fill("Wrong reason");
   await student.getByRole("button", { name: "Save draft" }).click();
   await expect(student.getByText("Draft saved.")).toBeVisible();
   await submitLetter(student);
@@ -28,7 +27,7 @@ test("revision, resubmission and three approvals", async ({ browser }, info) => 
   await student.goto("/student");
   await expect(student.getByText("Please correct the date.").first()).toBeVisible();
   await student.getByRole("link", { name: "Correct FSU letter" }).click();
-  await expect(student.getByRole("textbox").last()).toHaveValue("Wrong date");
+  await expect(student.getByLabel("Reason")).toHaveValue("Wrong reason");
   await submitLetter(student);
 
   await admin!.reload();

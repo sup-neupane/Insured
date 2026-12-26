@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { LetterEditor } from "@/components/letter/editor";
+import { LetterForm } from "@/components/letter/form";
 import { PortalBar } from "@/components/portal-bar";
+import { EMPTY_LETTER } from "@/lib/letter";
 import { requirePage } from "@/server/authorization";
 import { canEdit, getDraft } from "@/server/student/service";
 
@@ -12,7 +13,11 @@ export default async function LetterPage() {
   return (
     <>
       <PortalBar viewer={viewer} title="FSU letter" page="dashboard" />
-      <LetterEditor initial={draft.boxes} initialRevision={draft.revision} readOnly={!editable} />
+      <LetterForm
+        initial={draft.fields ?? { ...EMPTY_LETTER, name: viewer.fullName }}
+        initialRevision={draft.revision}
+        readOnly={!editable}
+      />
     </>
   );
 }

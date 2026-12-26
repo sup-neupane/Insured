@@ -2,7 +2,7 @@
 
 | Step | Screen | Tests |
 | --- | --- | --- |
-| Student writes and uploads the FSU letter | `/student/letter`, `/student/submit` | `e2e/phase2`, `integration/student` |
+| Student fills in, signs, downloads and uploads the FSU letter | `/student/letter`, `/student/submit` | `unit/letter`, `e2e/phase2`, `integration/student` |
 | Campus Admin stamps on screen or uploads a scan, rejects or returns | `/admin/campus` | `unit/stamp`, `integration/stamp`, `integration/review`, `e2e/stamp`, `e2e/phase3` |
 | Academic Wing prepares the campus letter and forwards the ID card | `/admin/academic-wing` | `integration/stamp`, `integration/review`, `e2e/stamp` |
 | Campus Chief stamps on screen or uploads a scan | `/admin/campus-chief` | `integration/stamp`, `integration/review`, `e2e/stamp`, `e2e/phase3` |

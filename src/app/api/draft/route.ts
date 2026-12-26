@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { boxesSchema } from "@/lib/letter";
+import { letterFieldsSchema } from "@/lib/letter";
 import { apiViewer, errorResponse, fail, readCapped } from "@/server/http";
 import { saveDraft } from "@/server/student/service";
 
-const body = z.object({ boxes: boxesSchema, revision: z.number().int().min(0) });
+const body = z.object({ fields: letterFieldsSchema, revision: z.number().int().min(0) });
 
 export async function PUT(request: Request) {
   const viewer = await apiViewer(request);
@@ -12,7 +12,7 @@ export async function PUT(request: Request) {
     const text = new TextDecoder().decode(await readCapped(request, 500_000));
     const parsed = body.safeParse(parseJson(text));
     if (!parsed.success) return fail(400, "The draft is not valid.");
-    const revision = await saveDraft(viewer.id, parsed.data.boxes, parsed.data.revision);
+    const revision = await saveDraft(viewer.id, parsed.data.fields, parsed.data.revision);
     return Response.json({ revision });
   } catch (error) {
     return errorResponse(error);

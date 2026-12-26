@@ -230,8 +230,15 @@ an application is with a hospital, but not which one or what it decided.
   event with its reader and purpose (`preview` or `download`). The history pages leave these out.
 - `letter_drafts` and `draft_uploads` hold work before submission. Submitting moves uploads into
   `documents` in one transaction. Document rows and their files are never changed.
-- The browser draws each textbox to a PNG so it shapes Devanagari, then pdf-lib places it.
-  Box coordinates are PDF points on the displayed page, so zoom does not affect them.
+- The student fills in a form (date, reason, signature, name). The browser builds the letter from
+  it, and the preview is that same PDF. `src/lib/letter-layout.ts` holds every position, measured on
+  `docs/reference/fsu_letter_scan.pdf`.
+- `assets/fsu_letter_template.pdf` is the printed text without the blanks, as real text. Its three
+  pages are layers of one sheet, so the body moves down when the reason needs 2 or 3 lines. To
+  change the text, edit `scripts/build-letter-template.ts` and run `bun run letter:template`.
+- pdf-lib cannot shape Devanagari, so the browser draws each filled-in line to a 576 dpi PNG. The
+  signature is stored as strokes and drawn as vector lines.
+- `letter_drafts.boxes` holds text from the old drag-and-drop editor. Nothing reads it.
   
 ## UI
 
@@ -239,5 +246,5 @@ an application is with a hospital, but not which one or what it decided.
 its rules over unchanged, and marks the few additions at the end. Quicksand, Figtree and Deva
 were extracted from it into `public/fonts`.
 
-The extracted Deva file is a subset holding only the letters of "दर्ता चलानी". Other Nepali text
-falls back to a system font, so Phase 2 needs a full Devanagari font.
+Deva is Noto Sans Devanagari, the typeface of the printed FSU letter. DevaLatin is its Latin part, for
+names and reasons written in English. Only the letter uses it.

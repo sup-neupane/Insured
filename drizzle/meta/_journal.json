@@ -43,6 +43,13 @@
       "when": 1798256993794,
       "tag": "0005_stamp_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798260928318,
+      "tag": "0006_letter_fields",
+      "breakpoints": true
     }
   ]
 }
