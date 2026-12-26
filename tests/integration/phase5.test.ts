@@ -14,7 +14,7 @@ import { getInsurance, seedInsurance } from "@/server/insurance";
 import { getNotifications, NOTIFICATION_PAGE, openNotificationFor } from "@/server/queries";
 import { submitRequest } from "@/server/request/service";
 import { decide, type Decision } from "@/server/review/service";
-import { getUploads, resubmit, saveUpload, submitApplication, submitToTu } from "@/server/student/service";
+import { getUploads, resubmit, saveUpload, submitApplication } from "@/server/student/service";
 import { loadApplication } from "@/server/workflow";
 import { createUserForEachRole, failure, setUpTestDatabase } from "./test-database";
 
@@ -83,7 +83,6 @@ test("every stage sends the application back once, and it still completes", asyn
   await approve("ACADEMIC_WING");
   await approve("CAMPUS_CHIEF");
 
-  await submitToTu(user("STUDENT"));
   await act("TU_ADMIN", { type: "RETURN", to: "STUDENT", comment: "Explain" });
   await resubmit(user("STUDENT"), "Explained");
   await approve("TU_ADMIN");

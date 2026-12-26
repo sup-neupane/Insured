@@ -61,8 +61,10 @@ const actor = (role: Role, over: Partial<Actor> = {}): Actor => ({
   ...over,
 });
 
-/** What the server attaches when the student submits. */
-const ATTACHED: Partial<Record<Stage, string[]>> = { TU: ["SIGNED_CAMPUS_LETTER-1"], HOSPITAL: ["TU_LETTER-1"] };
+/** What the server attaches when it forwards an application or the student submits. */
+const ATTACHED: Partial<Record<Stage, string[]>> = {
+  CAMPUS_CHIEF: ["STUDENT_ID-1"], TU: ["SIGNED_CAMPUS_LETTER-1", "STUDENT_ID-1"], HOSPITAL: ["TU_LETTER-1"],
+};
 
 const application = (currentStage: Stage, currentStatus: Status = "SUBMITTED") => ({
   studentId: "STUDENT-id",
@@ -160,7 +162,10 @@ describe("documents and history", () => {
     const readers = (kind: DocumentKind, stage: Stage) =>
       ROLES.filter((role) => canReadDocument(actor(role), application(stage), file(kind)));
     expect(readers("FSU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
-    expect(readers("STUDENT_ID", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
+    expect(readers("STUDENT_ID", "HOSPITAL"))
+      .toEqual(["STUDENT", "COLLEGE_ADMIN", "ACADEMIC_WING", "CAMPUS_CHIEF", "TU_ADMIN"]);
+    expect(readers("STUDENT_ID", "COLLEGE_ADMIN")).toEqual(["STUDENT", "COLLEGE_ADMIN"]);
+    expect(readers("STUDENT_ID", "ACADEMIC_WING")).toEqual(["STUDENT", "COLLEGE_ADMIN", "ACADEMIC_WING"]);
     expect(readers("STAMPED_FSU_LETTER", "HOSPITAL")).toEqual(["STUDENT", "COLLEGE_ADMIN", "ACADEMIC_WING"]);
     expect(readers("CAMPUS_LETTER", "HOSPITAL")).toEqual(["ACADEMIC_WING", "CAMPUS_CHIEF"]);
     expect(readers("SIGNED_CAMPUS_LETTER", "HOSPITAL")).toEqual(["STUDENT", "CAMPUS_CHIEF", "TU_ADMIN"]);
@@ -182,8 +187,11 @@ describe("documents and history", () => {
     expect(canReadEvent(actor("STUDENT"), app, { submissionId: "HOSPITAL-1", stage: "HOSPITAL", returnedTo: null })).toBe(true);
   });
 
-  test("TU reads a signed letter only once the student sent it", () => {
+  test("TU reads only the signed letter and the ID card that were sent to it", () => {
     const resigned = application("TU", "REVISION_REQUIRED");
+    expect(canReadDocument(actor("TU_ADMIN"), resigned, file("STUDENT_ID", 1))).toBe(true);
+    expect(canReadDocument(actor("TU_ADMIN"), resigned, file("STUDENT_ID", 2))).toBe(false);
+    expect(canReadDocument(actor("TU_ADMIN"), application("TU", "DRAFT"), file("STUDENT_ID", 1))).toBe(false);
     expect(canReadDocument(actor("TU_ADMIN"), resigned, file("SIGNED_CAMPUS_LETTER", 1))).toBe(true);
     expect(canReadDocument(actor("TU_ADMIN"), resigned, file("SIGNED_CAMPUS_LETTER", 2))).toBe(false);
   });

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { approve, login, openQueue, pdf, submitLetter } from "./helpers";
+import { approve, approveWithStamp, login, openQueue, pdf, submitLetter } from "./helpers";
 
 // Needs a student with no application, one account per office and two hospitals:
 // E2E_ROLL, E2E_ADMIN, E2E_WING, E2E_CHIEF, E2E_TU, E2E_HOSPITAL (at the hospital named
@@ -19,16 +19,17 @@ async function everyone(browser: Browser) {
 }
 
 async function campus({ admin, wing, chief }: { admin: Page; wing: Page; chief: Page }) {
-  await approve(admin, "Stamped FSU letter", "Approve and send to Academic Wing");
-  await approve(wing, "Campus letter", "Approve and send to Campus Chief");
-  await approve(chief, "Signed campus letter", "Approve and send to student");
+  await approveWithStamp(admin);
+  await approve(wing, "Campus letter", "Approve and send letter and ID card to Campus Chief");
+  await approveWithStamp(chief);
 }
 
-async function sendToTu(student: Page) {
+/** Campus Chief's approval went to TU without the student. */
+async function isWithTu(student: Page) {
   await student.goto("/student");
-  await student.getByRole("button", { name: "Submit to TU" }).click();
-  await expect(student.getByText("Your letter is sent to TU.")).toBeVisible();
   await expect(student.getByRole("heading", { name: "With TU" })).toBeVisible();
+  await expect(student.getByText("Wait for TU")).toBeVisible();
+  await expect(student.getByRole("button", { name: "Submit to TU" })).toHaveCount(0);
 }
 
 async function refuse(page: Page, button: string, comment: string) {
@@ -52,11 +53,16 @@ test("all five stages with six roles", async ({ browser }, info) => {
   await submitLetter(student);
   await campus(people);
 
-  await student.goto("/student");
+  await isWithTu(student);
   await student.screenshot({ path: info.outputPath("student-tu.png"), fullPage: true });
-  await sendToTu(student);
   await tu.reload();
-  await expect(tu.locator("canvas").first()).toBeVisible();
+  for (const name of ["Signed campus letter", "Student ID card"])
+    await expect(tu.getByRole("region", { name }).locator("canvas")).toBeVisible();
+  for (const [link, file] of [["Download signed campus letter", "scan-stamped.pdf"], ["Download student ID card", "id.pdf"]] as const) {
+    const pending = tu.waitForEvent("download");
+    await tu.getByRole("link", { name: link }).click();
+    expect((await pending).suggestedFilename()).toBe(file);
+  }
   await tu.screenshot({ path: info.outputPath("tu.png"), fullPage: true });
   await approve(tu, "TU letter", "Approve and send to student");
 
@@ -98,7 +104,7 @@ test("a new application, with refusals at TU and Hospital", async ({ browser }, 
   await campus(people);
 
   // TU: a revision, a rejection, then a faulty letter.
-  await sendToTu(student);
+  await isWithTu(student);
   for (const [button, comment] of [["Request revision", "Is this you?"], ["Reject", "Not this year."]] as const) {
     await refuse(tu, button, comment);
     await student.goto("/student");
@@ -110,10 +116,9 @@ test("a new application, with refusals at TU and Hospital", async ({ browser }, 
   await refuse(tu, "Return to Academic Wing", "The name is wrong.");
   await student.goto("/student");
   await expect(student.getByRole("heading", { name: "With Academic Wing" })).toBeVisible();
-  await expect(student.getByRole("button", { name: "Submit to TU" })).toHaveCount(0);
-  await approve(wing, "Campus letter", "Approve and send to Campus Chief");
-  await approve(chief, "Signed campus letter", "Approve and send to student");
-  await sendToTu(student);
+  await approve(wing, "Campus letter", "Approve and send letter and ID card to Campus Chief");
+  await approve(chief, "Signed campus letter", "Approve and send letter and ID card to TU");
+  await isWithTu(student);
   await approve(tu, "TU letter", "Approve and send to student");
 
   // Hospital: a revision and a rejection. The slip is kept from one request to the next.

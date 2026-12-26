@@ -109,12 +109,18 @@ async function refused(run: () => Promise<unknown>, message: string) {
   expect(await snapshot()).toBe(before);
 }
 
-async function toTuDraft() {
+async function toTu() {
   for (const role of ["COLLEGE_ADMIN", "ACADEMIC_WING", "CAMPUS_CHIEF"] as const) await approve(role);
 }
+/** As applications were left before Campus Chief's approval went to TU by itself. */
+async function toOldTuDraft() {
+  await toTu();
+  await getDb().update(stageSubmissions)
+    .set({ status: "DRAFT", submittedAt: null, attachedDocumentId: null, idCardDocumentId: null })
+    .where(eq(stageSubmissions.id, (await current()).id));
+}
 async function toHospitalDraft() {
-  await toTuDraft();
-  await submitToTu(student);
+  await toTu();
   await approve("TU_ADMIN");
 }
 
@@ -128,17 +134,22 @@ beforeEach(async () => {
 });
 
 test("all five stages, from the letter to the slip, and then a new application", async () => {
-  await toTuDraft();
-  expect(await where()).toBe("TU DRAFT 1");
-  expect(await pending(user("TU_ADMIN"))).toBe(false);
-  expect(await reads(user("TU_ADMIN"), "SIGNED_CAMPUS_LETTER")).toEqual([]);
-
-  await submitToTu(student);
+  await approve("COLLEGE_ADMIN");
+  await approve("ACADEMIC_WING");
+  expect((await current()).idCardDocumentId).toBe((await files("STUDENT_ID"))[0]!.id);
+  expect(await reads(user("TU_ADMIN"), "STUDENT_ID")).toEqual([]);
+  await approve("CAMPUS_CHIEF");
   expect(await where()).toBe("TU SUBMITTED 1");
-  expect((await current()).attachedDocumentId).toBe((await files("SIGNED_CAMPUS_LETTER"))[0]!.id);
+  const atTu = await current();
+  expect(atTu.attachedDocumentId).toBe((await files("SIGNED_CAMPUS_LETTER"))[0]!.id);
+  expect(atTu.idCardDocumentId).toBe((await files("STUDENT_ID"))[0]!.id);
+  expect(atTu.submittedAt).not.toBeNull();
   expect(await pending(user("TU_ADMIN"))).toBe(true);
   expect((await messages(user("TU_ADMIN"))).length).toBe(1);
   expect(await reads(user("TU_ADMIN"), "SIGNED_CAMPUS_LETTER")).toEqual([1]);
+  expect(await reads(user("TU_ADMIN"), "STUDENT_ID")).toEqual([1]);
+  // Nothing is left for the student to send.
+  await refused(() => submitToTu(student), "cannot be submitted");
 
   await approve("TU_ADMIN");
   expect(await where()).toBe("HOSPITAL DRAFT 1");
@@ -182,10 +193,7 @@ test("all five stages, from the letter to the slip, and then a new application",
 });
 
 describe("TU", () => {
-  beforeEach(async () => {
-    await toTuDraft();
-    await submitToTu(student);
-  });
+  beforeEach(toTu);
 
   for (const [name, refuse, status] of [
     ["rejection", reject, "REJECTED"], ["revision", revise, "REVISION_REQUIRED"],
@@ -198,6 +206,7 @@ describe("TU", () => {
       await resubmit(student, "Checked with the campus");
       expect(await where()).toBe("TU SUBMITTED 2");
       expect((await current()).attachedDocumentId).toBe((await files("SIGNED_CAMPUS_LETTER"))[0]!.id);
+      expect((await current()).idCardDocumentId).toBe((await files("STUDENT_ID"))[0]!.id);
       expect((await getReview(user("TU_ADMIN"), applicationId))!.history[0]!.comment).toBe("Checked with the campus");
       await approve("TU_ADMIN");
       expect(await where()).toBe("HOSPITAL DRAFT 1");
@@ -212,10 +221,12 @@ describe("TU", () => {
     // The withdrawn letter cannot be sent again.
     await refused(() => submitToTu(student), "cannot be submitted");
     await approve("ACADEMIC_WING");
-    await approve("CAMPUS_CHIEF");
-    expect(await where()).toBe("TU DRAFT 2");
     expect(await reads(user("TU_ADMIN"), "SIGNED_CAMPUS_LETTER")).toEqual([1]);
-    await submitToTu(student);
+    await approve("CAMPUS_CHIEF");
+    expect(await where()).toBe("TU SUBMITTED 2");
+    expect((await getReview(user("TU_ADMIN"), applicationId))!.files.map((f) => [f.kind, f.current])).toEqual([
+      ["SIGNED_CAMPUS_LETTER", true], ["SIGNED_CAMPUS_LETTER", false], ["STUDENT_ID", true],
+    ]);
     expect((await current()).attachedDocumentId).toBe((await files("SIGNED_CAMPUS_LETTER"))[1]!.id);
     expect(await reads(user("TU_ADMIN"), "SIGNED_CAMPUS_LETTER")).toEqual([1, 2]);
     await approve("TU_ADMIN");
@@ -244,17 +255,40 @@ test("TU cannot be skipped or approached before the letter is signed", async () 
   await approve("COLLEGE_ADMIN");
   await refused(() => submitToTu(student), "cannot be submitted");
   await approve("ACADEMIC_WING");
-  await approve("CAMPUS_CHIEF");
-  await refused(() => request(), "cannot be submitted");
   const decision = await approval();
   await refused(() => act(user("TU_ADMIN"), decision), "Not found");
+  await approve("CAMPUS_CHIEF");
+  await refused(() => request(), "cannot be submitted");
+});
+
+test("an application left as a draft at TU can still be submitted by the student", async () => {
+  await toOldTuDraft();
+  expect(await pending(user("TU_ADMIN"))).toBe(false);
+  expect(await reads(user("TU_ADMIN"), "STUDENT_ID")).toEqual([]);
+  await submitToTu(student);
+  expect(await where()).toBe("TU SUBMITTED 1");
+  expect(await reads(user("TU_ADMIN"), "SIGNED_CAMPUS_LETTER")).toEqual([1]);
+  expect(await reads(user("TU_ADMIN"), "STUDENT_ID")).toEqual([1]);
+  await approve("TU_ADMIN");
+  expect(await where()).toBe("HOSPITAL DRAFT 1");
 });
 
 test("a damaged letter is not sent", async () => {
-  await toTuDraft();
+  await toTu();
+  await reject("TU_ADMIN");
   const [signed] = await files("SIGNED_CAMPUS_LETTER");
   await Bun.write(path.join(dir, signed!.storageKey), "damaged");
-  await refused(() => submitToTu(student), "damaged");
+  await refused(() => resubmit(student, "Checked"), "damaged");
+});
+
+test("a damaged or missing ID card is not forwarded", async () => {
+  await approve("COLLEGE_ADMIN");
+  const [card] = await files("STUDENT_ID");
+  await Bun.write(path.join(dir, card!.storageKey), "damaged");
+  const decision = await approval();
+  await refused(() => act(user("ACADEMIC_WING"), decision), "ID card is missing or damaged");
+  await rm(path.join(dir, card!.storageKey));
+  await refused(() => act(user("ACADEMIC_WING"), decision), "ID card is missing or damaged");
 });
 
 describe("Hospital", () => {
