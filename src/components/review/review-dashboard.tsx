@@ -10,6 +10,7 @@ import { StatusTag } from "@/components/status-tag";
 import { Tag } from "@/components/tag";
 import { DOCUMENT_LABELS, STAGE_LABELS, type Stage } from "@/lib/domain";
 import { formatDate } from "@/lib/format";
+import { officeForm } from "@/lib/office-forms";
 import { FILTER_LABELS, QUEUE_FILTERS, REVIEWS } from "@/lib/review";
 import { DASHBOARDS, stageOf, type Viewer } from "@/server/authorization";
 import { countPending, getQueue, QUEUE_PAGE } from "@/server/queries";
@@ -144,6 +145,8 @@ function Review({
           stage={stage}
           student={student}
           source={received ? { id: received.id, name: received.originalName, mimeType: received.mimeType } : null}
+          form={officeForm(stage, { campus: student.campus, hospital: request?.hospital.name })}
+          tests={request?.tests.map(({ name }) => name) ?? []}
           idCard={idCard ? { id: idCard.id, name: idCard.originalName } : null}
         />
       )}

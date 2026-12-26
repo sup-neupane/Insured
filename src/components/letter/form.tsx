@@ -5,7 +5,8 @@ import { Button, ButtonLink } from "@/components/button";
 import { Card } from "@/components/card";
 import { Field } from "@/components/field";
 import { letterErrors, type LetterFields } from "@/lib/letter";
-import { buildLetter, LetterError } from "./export";
+import { LetterError } from "./draw";
+import { buildLetter } from "./export";
 import { PageCanvas, usePdfPages, useWidth } from "./pdf";
 import { SignaturePad } from "./signature-pad";
 

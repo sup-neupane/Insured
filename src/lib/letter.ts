@@ -31,6 +31,10 @@ const toNumber = (text: string) => {
 };
 const within = (text: string, min: number, max: number) => toNumber(text) >= min && toNumber(text) <= max;
 
+/** Whether the parts form a date in Bikram Sambat. */
+export const isDate = ({ year, month, day }: Pick<LetterFields, "year" | "month" | "day">) =>
+  within(year, 2080, 2099) && within(month, 1, 12) && within(day, 1, 32);
+
 /** The date as printed. Without one it looks like the empty form. */
 export function letterDate({ year, month, day }: Pick<LetterFields, "year" | "month" | "day">) {
   const part = (text: string) => (text.trim() ? toNepaliDigits(text.trim()).padStart(2, "०") : "  ");
@@ -40,7 +44,7 @@ export function letterDate({ year, month, day }: Pick<LetterFields, "year" | "mo
 /** What is still missing before the letter can be downloaded. */
 export function letterErrors(fields: LetterFields) {
   const errors: Partial<Record<"date" | "reason" | "name" | "signature", string>> = {};
-  if (!within(fields.year, 2080, 2099) || !within(fields.month, 1, 12) || !within(fields.day, 1, 32))
+  if (!isDate(fields))
     errors.date = "Enter the date in Bikram Sambat, for example 2083 / 9 / 11.";
   if (!fields.reason.trim()) errors.reason = "Enter your reason.";
   if (!fields.name.trim()) errors.name = "Enter your name.";

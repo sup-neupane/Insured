@@ -8,6 +8,7 @@ import { Card } from "@/components/card";
 import { FilePreview } from "@/components/file-preview";
 import { DOCUMENT_LABELS, type DocumentKind, type Stage } from "@/lib/domain";
 import type { StampPlacement } from "@/lib/letter";
+import { initialValues, type OfficeForm } from "@/lib/office-forms";
 import { MAX_COMMENT, REVIEWS } from "@/lib/review";
 import { RETURN_TARGETS, type ReturnTarget } from "@/lib/workflow/state-machine";
 import type { StampSource } from "./stamp-placer";
@@ -18,14 +19,22 @@ const StampPlacer = dynamic(() => import("./stamp-placer").then((module) => modu
   loading: () => <p className="soft" role="status">Loading the letter and the stamp</p>,
 });
 
+const OfficeLetterForm = dynamic(() => import("./office-letter-form").then((module) => module.OfficeLetterForm), {
+  loading: () => <p className="soft" role="status">Loading the form</p>,
+});
+
+/** What an office's own paper is called when it is filled in on screen. */
+const FORM_LABELS: Record<OfficeForm, string> = { CAMPUS: "campus letter", TU: "TU letter", OPD: "OPD ticket" };
+
 type Step =
   | { type: "CHOOSE" }
   | { type: "STAMP" }
-  | { type: "APPROVE"; file: File; url: string }
+  | { type: "FILL" }
+  | { type: "APPROVE"; file: File; url: string; filled?: boolean }
   | { type: "REJECT" }
   | { type: "RETURN"; to: ReturnTarget };
 
-type Sent = Exclude<Step, { type: "CHOOSE" | "STAMP" }> | { type: "APPROVE"; placement: StampPlacement };
+type Sent = Exclude<Step, { type: "CHOOSE" | "STAMP" | "FILL" }> | { type: "APPROVE"; placement: StampPlacement };
 
 const RETURN_LABELS: Record<ReturnTarget, string> = {
   STUDENT: "Request revision",
@@ -42,14 +51,20 @@ type Props = {
   /** The document the office works from. */
   source: StampSource | null;
   idCard: { id: string; name: string } | null;
+  /** The form this office may fill in instead of uploading its paper. */
+  form: OfficeForm | null;
+  /** The tests the student asked a hospital for. */
+  tests: string[];
 };
 
 /** Approve, reject or return. Give it a `key` of the submission so each one starts fresh. */
-export function DecisionCard({ submissionId, stage, student, source, idCard }: Props) {
+export function DecisionCard({ submissionId, stage, student, source, idCard, form, tests }: Props) {
   const { input, output, task, approveLabel, stamp } = REVIEWS[stage];
   const router = useRouter();
   const pathname = usePathname();
   const [step, setStep] = useState<Step>({ type: "CHOOSE" });
+  // Kept here, so that going back from the check loses nothing.
+  const [values, setValues] = useState(() => form && initialValues(form, student, tests));
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -112,11 +127,12 @@ export function DecisionCard({ submissionId, stage, student, source, idCard }: P
     return (
       <Card className="stack">
         <div>
-          <h3 style={{ marginBottom: 6 }}>Next: {stamp ? "stamp" : "upload"} the {inline(stamp ? input : output)}</h3>
+          <h3 style={{ marginBottom: 6 }}>Next: {stamp ? "stamp" : form ? "prepare" : "upload"} the {inline(stamp ? input : output)}</h3>
           <p className="soft">{task}</p>
         </div>
         <div className="row">
           {stamp && <Button primary disabled={!source} onClick={() => go({ type: "STAMP" })}>Approve</Button>}
+          {form && <Button primary onClick={() => go({ type: "FILL" })}>Fill in the {FORM_LABELS[form]}</Button>}
           {source && (
             <a className="btn" href={`/api/documents/${source.id}?download=1`} download={source.name}>
               Download {inline(input)}
@@ -139,7 +155,7 @@ export function DecisionCard({ submissionId, stage, student, source, idCard }: P
             }}
           />
         </label>
-        <p className="soft">PDF, JPG or PNG, up to 10 MB. You can check the file before approving.</p>
+        <p className="soft">{form && "Or upload your own. "}PDF, JPG or PNG, up to 10 MB. You can check the file before approving.</p>
         <div className="row">
           {RETURN_TARGETS[stage].map((to) => (
             <Button key={to} onClick={() => go({ type: "RETURN", to })}>{RETURN_LABELS[to]}</Button>
@@ -162,6 +178,21 @@ export function DecisionCard({ submissionId, stage, student, source, idCard }: P
         >
           {commentField(false)}
         </StampPlacer>
+      </Card>
+    );
+  }
+
+  if (step.type === "FILL") {
+    return (
+      <Card>
+        <OfficeLetterForm
+          form={form!}
+          title={`Fill in the ${FORM_LABELS[form!]}`}
+          values={values!}
+          onChange={(change) => setValues((all) => all && change(all))}
+          onDone={(file) => go({ type: "APPROVE", file, url: URL.createObjectURL(file), filled: true })}
+          onCancel={() => go({ type: "CHOOSE" })}
+        />
       </Card>
     );
   }
@@ -198,8 +229,8 @@ export function DecisionCard({ submissionId, stage, student, source, idCard }: P
           <Button primary disabled={busy || (!approving && !comment.trim())}>
             {approving ? approveLabel : step.type === "REJECT" ? "Reject" : RETURN_LABELS[step.to]}
           </Button>
-          <Button type="button" disabled={busy} onClick={() => go({ type: "CHOOSE" })}>
-            {approving ? "Choose another file" : "Cancel"}
+          <Button type="button" disabled={busy} onClick={() => go({ type: approving && step.filled ? "FILL" : "CHOOSE" })}>
+            {!approving ? "Cancel" : step.filled ? "Back to the form" : "Choose another file"}
           </Button>
         </div>
       </form>

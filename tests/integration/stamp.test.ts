@@ -90,10 +90,10 @@ async function refused(run: () => Promise<unknown>, message: string) {
 }
 
 test("both offices stamp: new files, untouched originals, and a record of how", async () => {
-  const image = await Bun.file("assets/stamp.png").bytes();
   for (const [role, input, output] of [
     ["COLLEGE_ADMIN", "FSU_LETTER", "STAMPED_FSU_LETTER"], ["CAMPUS_CHIEF", "CAMPUS_LETTER", "SIGNED_CAMPUS_LETTER"],
   ] as const) {
+    const image = await Bun.file(role === "COLLEGE_ADMIN" ? "assets/stamp.png" : "assets/campus_stamp.png").bytes();
     const source = await newest(input);
     const before = new Uint8Array(await contents(source.storageKey));
     await stampAs(role);

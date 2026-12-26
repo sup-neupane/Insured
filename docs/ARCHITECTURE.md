@@ -2,7 +2,8 @@
 
 Insured digitizes the student medical insurance paperwork at Pulchowk Campus (TU). It moves
 documents between offices; it does not provide insurance. Campus Admin and Campus Chief place a
-stamp on screen, or stamp and sign on paper and upload the scan. Other offices upload their files.
+stamp on screen, or stamp and sign on paper and upload the scan. Other offices fill in their letter on
+screen or upload a file.
 
 Stack: Next.js App Router, strict TypeScript, Bun, PostgreSQL, Drizzle.
 
@@ -173,7 +174,8 @@ New papers would need a new stamp.
 
 ## Stamp
 
-- `assets/stamp.png` is served only by `GET /api/stamp`, to Campus Admin and Campus Chief. The
+- `GET /api/stamp` gives an office only its own stamp: `stamp.png` to Campus Admin, `campus_stamp.png`
+  to Pulchowk's Campus Chief, `tu_stamp.png` to TU. `scripts/build-stamps.ts` draws the last two. The
   running server reads it from the release folder, so deploy `assets/` with the app.
 - A position is `{ page, x, y, w }` in PDF points on the displayed page, from its top left. The
   height follows the image.
@@ -183,6 +185,17 @@ New papers would need a new stamp.
   current document, answers 409 if the id is another one, and never accepts stamped bytes.
 - The stamped PDF is a new document. The original is not changed. A stamp is a picture, not a
   cryptographic signature.
+
+## Letters that offices fill in
+
+- Academic Wing fills in the campus letter, TU its letter to the hospital, and T.U. Teaching Hospital the
+  OPD ticket. `src/lib/office-forms.ts` holds the fields and the text, `src/lib/office-layout.ts` the
+  positions. `officeForm` hides a form from institutions whose letterhead it is not; they upload a file.
+- The browser builds the PDF and sends it like an uploaded file, so the event records `MANUAL_UPLOAD`.
+  The form is not saved: it is lost when the page is closed.
+- The TU letter always carries TU's stamp. Campus Chief stamps the campus letter at the next stage.
+- `GET /api/letter-template?form=` gives an office only its own letterhead.
+- The scans the templates were retyped from hold a student's medical data. Do not commit them.
 
 ## TU and Hospital
 

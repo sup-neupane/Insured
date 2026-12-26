@@ -64,7 +64,7 @@ async function stampInput(
   if (source?.id !== sourceId)
     throw new ReviewError("The document changed since you opened it. Reload the page.", 409);
   if (!source.bytes) throw new ReviewError("The stored document is damaged. It cannot be stamped.", 409);
-  const image = await readStamp();
+  const image = await readStamp(state.currentStage, application.campus);
   if (!image) throw new ReviewError("The stamp image is missing on the server. Upload a scan instead.", 503);
   try {
     const bytes = await stampPdf(source.bytes, source.mimeType, image, placement);
