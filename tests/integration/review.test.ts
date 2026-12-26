@@ -6,6 +6,7 @@ import { asc, desc, eq } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
 import type { DocumentKind, Role } from "@/lib/domain";
 import type { QueueFilter } from "@/lib/review";
+import { EMPTY_LETTER } from "@/lib/letter";
 import { getDb } from "@/server/db";
 import { applicationEvents, applications, documents, notifications, stageSubmissions, users } from "@/server/db/schema";
 import { getQueue } from "@/server/queries";
@@ -146,7 +147,7 @@ describe("the whole route", () => {
 describe("rejection", () => {
   test("Campus Admin: the student corrects the saved draft and submits a new attempt", async () => {
     const other = await newStudent();
-    await saveDraft(other.id, [{ id: "a", page: 0, x: 1, y: 1, w: 50, h: 20, size: 12, text: "नमस्ते" }], 0);
+    await saveDraft(other.id, { ...EMPTY_LETTER, reason: "नमस्ते", signature: [[[1, 2], [3, 4]]] }, 0);
     applicationId = await submitLetter(other);
     const before = await files();
     await reject("COLLEGE_ADMIN");
@@ -156,8 +157,8 @@ describe("rejection", () => {
 
     expect(await canEdit(other.id)).toBe(true);
     const draft = await getDraft(other.id);
-    expect(draft.boxes[0]!.text).toBe("नमस्ते");
-    await saveDraft(other.id, draft.boxes, draft.revision);
+    expect(draft.fields).toEqual({ ...EMPTY_LETTER, reason: "नमस्ते", signature: [[[1, 2], [3, 4]]] });
+    await saveDraft(other.id, draft.fields!, draft.revision);
     await submitLetter(other);
     expect(await where()).toBe("COLLEGE_ADMIN SUBMITTED 2");
     expect(await listed("COLLEGE_ADMIN", "rejected")).toBe(false);
@@ -331,8 +332,8 @@ test("a decision racing the student's own writes does not deadlock", async () =>
     const { id } = await current();
     const results = await Promise.allSettled([
       decide(user("COLLEGE_ADMIN"), id, { type: "REJECT", comment: "No" }),
-      saveDraft(student.id, [], 0),
-      saveDraft(student.id, [], 0),
+      saveDraft(student.id, EMPTY_LETTER, 0),
+      saveDraft(student.id, EMPTY_LETTER, 0),
     ]);
     expect(results[0]!.status).toBe("fulfilled");
     for (const result of results)

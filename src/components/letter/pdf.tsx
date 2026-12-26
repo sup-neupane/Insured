@@ -49,10 +49,16 @@ export function PageCanvas({ page, scale }: { page: PDFPageProxy; scale: number 
     const canvas = ref.current;
     if (!canvas || scale <= 0) return;
     const viewport = page.getViewport({ scale: scale * Math.min(window.devicePixelRatio, 2) });
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    const task = page.render({ canvas, viewport });
-    task.promise.catch(() => {}); // cancelled by the next zoom
+    // Drawn aside first, so the old picture stays until the new one is ready.
+    const next = document.createElement("canvas");
+    next.width = viewport.width;
+    next.height = viewport.height;
+    const task = page.render({ canvas: next, viewport });
+    task.promise.then(() => {
+      canvas.width = next.width;
+      canvas.height = next.height;
+      canvas.getContext("2d")!.drawImage(next, 0, 0);
+    }).catch(() => {}); // cancelled by the next zoom
     return () => task.cancel();
   }, [page, scale]);
   const size = page.getViewport({ scale });

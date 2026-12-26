@@ -15,6 +15,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { LetterFields } from "../../lib/letter";
 import { APPLICATION_STATUSES, DOCUMENT_KINDS, ROLES, STAGES, STATUSES } from "../../lib/domain";
 
 export const roleEnum = pgEnum("role", ROLES);
@@ -255,7 +256,10 @@ export const notifications = pgTable(
 
 export const letterDrafts = pgTable("letter_drafts", {
   studentId: uuid("student_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
-  boxes: jsonb("boxes").$type<unknown[]>().notNull(),
+  /** What the student filled in. Null in drafts from the old drag-and-drop editor. */
+  fields: jsonb("fields").$type<LetterFields>(),
+  /** Text boxes of the old editor. No longer read; kept so that no saved work is destroyed. */
+  boxes: jsonb("boxes").$type<unknown[]>().notNull().default([]),
   revision: integer("revision").notNull(),
   updatedAt: time("updated_at").notNull().defaultNow(),
 });
