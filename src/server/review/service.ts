@@ -1,5 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { STAGE_LABELS, type Stage } from "@/lib/domain";
+import type { StampPlacement } from "@/lib/letter";
+import { StampError, stampPdf } from "@/lib/pdf/stamp";
 import { MAX_COMMENT, REVIEWS } from "@/lib/review";
 import { officeMayDecide, transition, type Action, type ReturnTarget } from "@/lib/workflow/state-machine";
 import {
@@ -9,19 +11,26 @@ import { getDb } from "../db";
 import {
   applicationEvents, applications, documents, notifications, stageSubmissions, users,
 } from "../db/schema";
-import { validateFile } from "../files/validate";
+import { describeFile, validateFile } from "../files/validate";
 import { getHistory } from "../history";
+import { readStamp } from "../stamp";
 import { getStorage, newStorageKey } from "../storage";
-import { applyChanges, getRequest, loadApplication, markCurrent, notifyOffice } from "../workflow";
+import { applyChanges, currentFile, getRequest, loadApplication, markCurrent, notifyOffice } from "../workflow";
 
 export class ReviewError extends Error {
-  constructor(message: string, readonly status: 400 | 404 | 409) {
+  constructor(message: string, readonly status: 400 | 404 | 409 | 503) {
     super(message);
   }
 }
 
 export type Decision = { comment: string } & (
-  | { type: "APPROVE"; file: { name: string; bytes: Uint8Array } | null }
+  | {
+      type: "APPROVE";
+      /** A finished scan. */
+      file: { name: string; bytes: Uint8Array } | null;
+      /** Or where to stamp the document the officer previewed. */
+      stamp?: { sourceId: string; placement: StampPlacement };
+    }
   | { type: "REJECT" }
   | { type: "RETURN"; to: ReturnTarget }
 );
@@ -45,6 +54,28 @@ function check(office: Actor, loaded: Loaded | null, submissionId: string, actio
   return { stage, status: loaded.state.stages[stage].status, result };
 }
 
+/** Stamps the document the office received. The officer names it only to prove they saw this one. */
+async function stampInput(
+  { state, rows, application }: Loaded, { sourceId, placement }: { sourceId: string; placement: StampPlacement },
+) {
+  const { input, stamp } = REVIEWS[state.currentStage];
+  if (!stamp) throw new ReviewError("This office does not stamp on screen. Upload the file instead.", 400);
+  const source = await currentFile(getDb(), application.id, rows, input);
+  if (source?.id !== sourceId)
+    throw new ReviewError("The document changed since you opened it. Reload the page.", 409);
+  if (!source.bytes) throw new ReviewError("The stored document is damaged. It cannot be stamped.", 409);
+  const image = await readStamp();
+  if (!image) throw new ReviewError("The stamp image is missing on the server. Upload a scan instead.", 503);
+  try {
+    const bytes = await stampPdf(source.bytes, source.mimeType, image, placement);
+    const name = `${source.originalName.replace(/\.[^.]*$/, "")}-stamped.pdf`;
+    return { bytes, file: describeFile(name, "application/pdf", bytes) };
+  } catch (error) {
+    if (error instanceof StampError) throw new ReviewError(error.message, 400);
+    throw error;
+  }
+}
+
 /** Saves the status, file, event and notifications of one decision, or none of them. */
 export async function decide(office: Actor, submissionId: string, decision: Decision) {
   const action: Action =
@@ -56,38 +87,47 @@ export async function decide(office: Actor, submissionId: string, decision: Deci
   if (!target) throw new ReviewError("Not found.", 404);
   const { applicationId } = target;
   // Checked again under the lock; here it stops outsiders before their file is read or stored.
-  check(office, await loadApplication(getDb(), applicationId), submissionId, action);
+  const seen = await loadApplication(getDb(), applicationId);
+  check(office, seen, submissionId, action);
 
   if (comment.length > MAX_COMMENT)
     throw new ReviewError(`A comment can have up to ${MAX_COMMENT} characters.`, 400);
   if (decision.type !== "APPROVE" && !comment)
     throw new ReviewError("Write a comment that explains what is wrong.", 400);
-  if (decision.type === "APPROVE" && !decision.file)
-    throw new ReviewError("Upload the scanned file to approve.", 400);
-
   const upload = decision.type === "APPROVE" ? decision.file : null;
-  const file = upload && {
-    ...(await validateFile(upload.name, upload.bytes)),
-    storageKey: newStorageKey(),
-  };
-  if (file) await getStorage().put(file.storageKey, upload!.bytes);
+  const stamp = decision.type === "APPROVE" ? decision.stamp : undefined;
+  if (decision.type === "APPROVE" && !upload && !stamp)
+    throw new ReviewError("Upload the scanned file to approve.", 400);
+  if (upload && stamp) throw new ReviewError("Send either a stamp position or a file, not both.", 400);
+
+  // Stamped before the lock: this exact attempt is checked again under it, and the document an
+  // attempt received never changes.
+  const output = stamp ? await stampInput(seen!, stamp)
+    : upload && { bytes: upload.bytes, file: await validateFile(upload.name, upload.bytes) };
+  const storageKey = newStorageKey();
 
   try {
+    if (output) await getStorage().put(storageKey, output.bytes);
     await getDb().transaction(async (tx) => {
       const loaded = await loadApplication(tx, applicationId, { lock: true });
       const { stage, status, result } = check(office, loaded, submissionId, action);
       const { application } = loaded!;
       const config = REVIEWS[stage];
 
-      if (file) {
+      if (upload) {
         const same = await tx.$count(documents, and(
           eq(documents.applicationId, applicationId),
           eq(documents.kind, config.input),
-          eq(documents.sha256, file.sha256),
+          eq(documents.sha256, output!.file.sha256),
         ));
         if (same > 0)
           throw new ReviewError("This is the file you downloaded. Upload the finished scan instead.", 400);
       }
+
+      const forwards = action.type === "APPROVE" && (stage === "ACADEMIC_WING" || stage === "CAMPUS_CHIEF");
+      const idCard = forwards ? await currentFile(tx, applicationId, loaded!.rows, "STUDENT_ID") : null;
+      if (forwards && !idCard?.bytes)
+        throw new ReviewError("The student's ID card is missing or damaged. Request a revision instead.", 409);
 
       await applyChanges(tx, applicationId, result.changes);
       const { currentStage, status: applicationStatus } = result.state;
@@ -106,16 +146,27 @@ export async function decide(office: Actor, submissionId: string, decision: Deci
           eq(stageSubmissions.attempt, result.state.stages[stage].attempt),
         )).returning();
 
-      const [document] = file
-        ? await tx.insert(documents).values({
-            ...file, applicationId, submissionId: submission!.id, kind: config.output, uploadedBy: office.id,
-          }).returning()
-        : [];
+      let documentId: string | undefined;
+      if (output) {
+        const [document] = await tx.insert(documents).values({
+          ...output.file, storageKey, applicationId, submissionId: submission!.id, kind: config.output, uploadedBy: office.id,
+        }).returning({ id: documents.id });
+        documentId = document!.id;
+      }
+      // The next office gets the ID card, and TU also the letter that was just saved.
+      if (idCard)
+        await tx.update(stageSubmissions)
+          .set({ idCardDocumentId: idCard.id, ...(currentStage === "TU" && { attachedDocumentId: documentId }) })
+          .where(and(
+            eq(stageSubmissions.applicationId, applicationId),
+            eq(stageSubmissions.stage, currentStage),
+            eq(stageSubmissions.attempt, result.state.stages[currentStage].attempt),
+          ));
 
       await tx.insert(applicationEvents).values({
         applicationId,
         submissionId: submission!.id,
-        documentId: document?.id,
+        documentId,
         actorId: office.id,
         actorRole: office.role,
         type: ({ APPROVE: "APPROVED", REJECT: "REJECTED", RETURN: "RETURNED" } as const)[action.type as Decision["type"]],
@@ -123,7 +174,10 @@ export async function decide(office: Actor, submissionId: string, decision: Deci
         fromStatus: status,
         toStatus: submission!.status,
         comment: comment || null,
-        metadata: action.type === "RETURN" ? { returnedTo: currentStage } : null,
+        metadata: action.type === "RETURN" ? { returnedTo: currentStage }
+          : action.type === "APPROVE"
+            ? { method: stamp ? "STAMP" : "MANUAL_UPLOAD", placement: stamp?.placement ?? null }
+            : null,
       });
 
       await tx.insert(notifications).values({
@@ -139,7 +193,7 @@ export async function decide(office: Actor, submissionId: string, decision: Deci
       }
     });
   } catch (error) {
-    if (file) await getStorage().delete(file.storageKey);
+    if (output) await getStorage().delete(storageKey);
     throw error;
   }
 }

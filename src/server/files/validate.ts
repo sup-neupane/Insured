@@ -37,9 +37,14 @@ export async function validateFile(name: string, bytes: Uint8Array) {
   if (type.mime === "image/jpeg" && buffer.lastIndexOf(Buffer.from([0xff, 0xd9])) < 0)
     throw new FileError("The image is corrupt.");
 
+  return describeFile(originalName, type.mime, bytes);
+}
+
+/** What a document row records. Call directly only for files the server made itself. */
+export function describeFile(name: string, mimeType: string, bytes: Uint8Array) {
   return {
-    originalName,
-    mimeType: type.mime,
+    originalName: cleanName(name),
+    mimeType,
     sizeBytes: bytes.length,
     sha256: createHash("sha256").update(bytes).digest("hex"),
   };

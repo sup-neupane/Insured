@@ -1,4 +1,5 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { STAGE_ROLE, type DocumentKind, type Stage } from "@/lib/domain";
 import { isOfficeFile } from "@/lib/review";
 import { readState, type RowChange } from "@/lib/workflow/state-machine";
@@ -6,6 +7,7 @@ import type { getDb } from "./db";
 import {
   applications, documents, hospitals, notifications, requestedTests, stageSubmissions, users,
 } from "./db/schema";
+import { getStorage } from "./storage";
 
 /** Loading and saving workflow state, shared by the student and the review services. */
 
@@ -28,6 +30,7 @@ export async function loadApplication(db: Db, id: string, { lock = false } = {})
     ...row,
     attachments: [
       row.attachedDocumentId,
+      row.idCardDocumentId,
       ...tests.filter((test) => test.submissionId === row.id).map((test) => test.slip),
     ].filter((file) => file !== null),
   }));
@@ -37,7 +40,7 @@ export async function loadApplication(db: Db, id: string, { lock = false } = {})
 /** `sent` is stored on the row that becomes SUBMITTED. */
 export async function applyChanges(
   tx: Tx, applicationId: string, changes: RowChange[],
-  sent: { attachedDocumentId?: string; hospitalId?: string } = {},
+  sent: { attachedDocumentId?: string; idCardDocumentId?: string; hospitalId?: string } = {},
 ) {
   for (const change of changes) {
     const submitted = change.type !== "invalidate" && change.status === "SUBMITTED"
@@ -90,6 +93,21 @@ export function markCurrent<T extends { id: string; submissionId: string | null;
       : live.some((row) => row.id === file.submissionId || row.attachments.includes(file.id));
     return { ...file, current };
   });
+}
+
+/**
+ * The file of a kind that still counts, for the server to stamp or attach, or null. `bytes` is
+ * null if the stored file is missing or no longer matches its checksum.
+ */
+export async function currentFile(db: Db, applicationId: string, rows: readonly Submission[], kind: DocumentKind) {
+  const files = await db.select().from(documents)
+    .where(and(eq(documents.applicationId, applicationId), eq(documents.kind, kind)))
+    .orderBy(desc(documents.createdAt));
+  const file = markCurrent(files, rows).find(({ current }) => current);
+  if (!file) return null;
+  const stored = await getStorage().get(file.storageKey).catch(() => null);
+  const intact = stored && createHash("sha256").update(stored).digest("hex") === file.sha256;
+  return { ...file, bytes: intact ? stored : null };
 }
 
 /** The tests of one request to a hospital, or null at other stages and before it is sent. */

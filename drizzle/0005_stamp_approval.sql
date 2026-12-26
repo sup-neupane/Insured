@@ -1,0 +1,2 @@
+ALTER TABLE "stage_submissions" ADD COLUMN "id_card_document_id" uuid;--> statement-breakpoint
+ALTER TABLE "stage_submissions" ADD CONSTRAINT "stage_submissions_id_card_document_id_documents_id_fk" FOREIGN KEY ("id_card_document_id") REFERENCES "public"."documents"("id") ON DELETE no action ON UPDATE no action;

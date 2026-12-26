@@ -59,7 +59,7 @@ export type ApplicationFacts = {
     stage: Stage;
     status: Status;
     hospitalId: string | null;
-    /** Ids of the earlier files sent along with it: the approved original and doctor's slips. */
+    /** Ids of the earlier files sent along with it: the approved original, the ID card and doctor's slips. */
     attachments: readonly string[];
   }[];
 };
@@ -109,9 +109,9 @@ export function canViewApplication(actor: Actor, application: ApplicationFacts):
 const READABLE_KINDS: Record<Role, readonly DocumentKind[]> = {
   STUDENT: DOCUMENT_KINDS.filter((kind) => kind !== "CAMPUS_LETTER"),
   COLLEGE_ADMIN: ["FSU_LETTER", "STUDENT_ID", "STAMPED_FSU_LETTER"],
-  ACADEMIC_WING: ["STAMPED_FSU_LETTER", "CAMPUS_LETTER"],
-  CAMPUS_CHIEF: ["CAMPUS_LETTER", "SIGNED_CAMPUS_LETTER"],
-  TU_ADMIN: ["SIGNED_CAMPUS_LETTER", "TU_LETTER"],
+  ACADEMIC_WING: ["STAMPED_FSU_LETTER", "STUDENT_ID", "CAMPUS_LETTER"],
+  CAMPUS_CHIEF: ["CAMPUS_LETTER", "STUDENT_ID", "SIGNED_CAMPUS_LETTER"],
+  TU_ADMIN: ["SIGNED_CAMPUS_LETTER", "STUDENT_ID", "TU_LETTER"],
   HOSPITAL: ["TU_LETTER", "DOCTOR_SLIP", "APPROVAL_SLIP"],
 };
 

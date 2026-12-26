@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
-import type { DocumentKind, Stage } from "@/lib/domain";
+import { DOCUMENT_LABELS, type DocumentKind, type Stage } from "@/lib/domain";
 import type { TextBox, UploadKind } from "@/lib/letter";
 import { startApplication, studentMaySubmit, transition } from "@/lib/workflow/state-machine";
 import { canReadDocument, type Actor } from "../authorization/policy";
@@ -13,7 +13,7 @@ import { validateFile } from "../files/validate";
 import { getDecisions, getHistory } from "../history";
 import { getStorage, newStorageKey } from "../storage";
 import {
-  applyChanges, getRequest, loadApplication, markCurrent, notifyOffice,
+  applyChanges, currentFile, getRequest, loadApplication, markCurrent, notifyOffice,
   type Db, type Submission, type Tx,
 } from "../workflow";
 
@@ -194,7 +194,7 @@ export async function lockSubmittable(tx: Tx, studentId: string, stages: readonl
 /** Saves the new status and its event, and returns the submission's id. */
 export async function saveSubmission(
   tx: Tx, student: Student, { application, stage, status, result }: Submittable,
-  { note, ...sent }: { note?: string; attachedDocumentId?: string; hospitalId?: string },
+  { note, ...sent }: { note?: string; attachedDocumentId?: string; idCardDocumentId?: string; hospitalId?: string },
 ): Promise<string> {
   await applyChanges(tx, application.id, result.changes, sent);
   const [submission] = await tx.select({ id: stageSubmissions.id }).from(stageSubmissions).where(and(
@@ -210,16 +210,14 @@ export async function saveSubmission(
   return submission!.id;
 }
 
-/** The id of the approved file an office issued, for the server to attach. The student never names it. */
+/** The id of the current file of a kind, for the server to attach. The student never names it. */
 export async function approvedOriginal(
   tx: Tx, applicationId: string, rows: readonly Submission[], kind: DocumentKind,
 ): Promise<string> {
-  const files = await tx.select().from(documents)
-    .where(and(eq(documents.applicationId, applicationId), eq(documents.kind, kind)));
-  const original = markCurrent(files, rows).find((file) => file.current);
+  const original = await currentFile(tx, applicationId, rows, kind);
   if (!original) throw new StudentError(NOT_NOW);
-  if (!(await isIntact(original)))
-    throw new StudentError("The stored letter is damaged. Tell the office that issued it.");
+  if (!original.bytes)
+    throw new StudentError(`The stored file "${DOCUMENT_LABELS[kind]}" is damaged. Tell your campus office.`);
   return original.id;
 }
 
@@ -230,11 +228,17 @@ async function sendPapers(
   if (stage === "HOSPITAL") throw new StudentError(NOT_NOW);
   const attachedDocumentId = stage === "TU"
     ? await approvedOriginal(tx, application.id, rows, "SIGNED_CAMPUS_LETTER") : undefined;
-  await saveSubmission(tx, student, target, { note, attachedDocumentId });
+  // Academic Wing forwards the ID card itself when it approves.
+  const idCardDocumentId = stage === "CAMPUS_CHIEF" || stage === "TU"
+    ? await approvedOriginal(tx, application.id, rows, "STUDENT_ID") : undefined;
+  await saveSubmission(tx, student, target, { note, attachedDocumentId, idCardDocumentId });
   await notifyOffice(tx, application, message, { stage });
 }
 
-/** Sends the Campus Chief's signed letter to TU. */
+/**
+ * Sends the Campus Chief's signed letter to TU. Only for applications that reached TU as a draft,
+ * before Campus Chief's approval forwarded them automatically.
+ */
 export function submitToTu(student: Student) {
   return getDb().transaction(async (tx) => {
     const target = await lockSubmittable(tx, student.id, ["TU"]);

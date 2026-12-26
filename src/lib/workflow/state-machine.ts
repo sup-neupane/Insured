@@ -54,9 +54,15 @@ const STATUS_ON_ENTRY: Record<Stage, Status> = {
   COLLEGE_ADMIN: "DRAFT",
   ACADEMIC_WING: "SUBMITTED",
   CAMPUS_CHIEF: "SUBMITTED",
-  TU: "DRAFT",
+  TU: "SUBMITTED",
   HOSPITAL: "DRAFT",
 };
+
+/**
+ * Where a draft or a revision belongs to the student. TU opens as SUBMITTED, but its revisions
+ * go to the student, and applications from before automatic forwarding are still drafts there.
+ */
+const STUDENT_STAGES: readonly Stage[] = ["COLLEGE_ADMIN", "TU", "HOSPITAL"];
 
 const LOCKED: StageState = { status: "LOCKED", attempt: 0 };
 
@@ -135,13 +141,10 @@ export function officeMayDecide(stage: Stage, status: Status): boolean {
   return status === "SUBMITTED" || (stage === "ACADEMIC_WING" && status === "REVISION_REQUIRED");
 }
 
-/**
- * Drafts and revisions belong to the student only at the stages a student submits to.
- * A letter returned to Academic Wing is corrected by that office.
- */
+/** A letter returned to Academic Wing is corrected by that office, not by the student. */
 export function studentMaySubmit(stage: Stage, status: Status): boolean {
   if (status === "REJECTED") return true;
-  return STATUS_ON_ENTRY[stage] === "DRAFT" && (status === "DRAFT" || status === "REVISION_REQUIRED");
+  return STUDENT_STAGES.includes(stage) && (status === "DRAFT" || status === "REVISION_REQUIRED");
 }
 
 function returnStage(from: Stage, to: ReturnTarget): Stage {

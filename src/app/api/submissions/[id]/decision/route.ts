@@ -1,14 +1,29 @@
 import { z } from "zod";
+import { stampPlacementSchema } from "@/lib/letter";
 import { apiViewer, errorResponse, fail, readUploadForm } from "@/server/http";
 import { decide, type Decision } from "@/server/review/service";
 
+/** JSON in a form field. */
+const placement = z.string().max(500).transform((text, ctx) => {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    ctx.addIssue({ code: "custom", message: "Not JSON" });
+    return z.NEVER;
+  }
+}).pipe(stampPlacementSchema);
+
 const fields = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("APPROVE") }),
+  z.object({ type: z.literal("APPROVE"), placement: placement.optional(), sourceId: z.uuid().optional() })
+    .refine((form) => !form.placement === !form.sourceId),
   z.object({ type: z.literal("REJECT") }),
   z.object({ type: z.literal("RETURN"), to: z.enum(["STUDENT", "ACADEMIC_WING"]) }),
 ]);
 
-/** A form with type, to (for RETURN), comment and file (for APPROVE). */
+/**
+ * A form with type, to (for RETURN) and comment. APPROVE also needs a file, or a stamp position
+ * as `placement` with the id of the previewed document as `sourceId`.
+ */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const viewer = await apiViewer(request, false);
   if (viewer instanceof Response) return viewer;
@@ -24,6 +39,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const decision: Decision = parsed.data.type === "APPROVE"
       ? {
           type: "APPROVE", comment,
+          stamp: parsed.data.placement && { sourceId: parsed.data.sourceId!, placement: parsed.data.placement },
           file: file instanceof File ? { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) } : null,
         }
       : { ...parsed.data, comment };
